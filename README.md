@@ -3,7 +3,10 @@
 [![pub package](https://img.shields.io/pub/v/socket_hub.svg)](https://pub.dev/packages/socket_hub)
 [![pub points](https://img.shields.io/pub/points/socket_hub)](https://pub.dev/packages/socket_hub/score)
 [![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/CtrlAltDevelop/socket_hub/blob/main/LICENSE)
+[![license: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://github.com/CtrlAltDevelop/socket_hub/blob/main/LICENSE)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/socket_hub/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/socket_hub)](https://github.com/CtrlAltDevelop/socket_hub/commits)
 
 One WebSocket, many channels. A hub owns the connection and hands out **a
 stream per subscription** — listening subscribes, cancelling unsubscribes, and
@@ -25,6 +28,9 @@ hub.stream(SubscriptionKey('trades', {'symbol': 'BTCUSDT'})).listen(onTrade);
 Pure Dart, so it works in Flutter apps, server code and CLIs alike. Its only
 dependency is `web_socket_channel`, and even that is behind an interface you can
 replace.
+
+**[Try the live demo →](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle
+symbols, drop the socket and watch every subscription resume.
 
 ## Why
 
@@ -57,7 +63,7 @@ channel — is a [`SocketCodec`](#the-codec). One is already written for the
 
 ```yaml
 dependencies:
-  socket_hub: ">=1.2.0 <2.0.0"
+  socket_hub: ">=1.4.0 <2.0.0"
 ```
 
 Requires Dart 3.12.0 or newer — Flutter 3.44.0 or newer, if you are on
@@ -368,6 +374,7 @@ reused.
 | `connect()` / `disconnect()` / `dispose()` | Lifecycle. `connect` does not throw on a failed attempt |
 | `whenReady({timeout})` | Completes the next time the hub is ready; throws a `TimeoutException` if `timeout` passes first, leaving the hub reconnecting |
 | `connectionState` / `connectionStates` | Where it is now, and every change |
+| `watchConnectionState()` | The current state, then every change — for a UI that builds mid-session |
 | `controlFrames` | Control frames the codec reported |
 | `activeSubscriptions` / `wireSubscriptions` | What callers want, and what the server has been told |
 | `refCount(key)` / `latest(key)` / `hasLatest(key)` | Diagnostics, and the retained payload |
@@ -429,6 +436,11 @@ It runs as it stands, with no network:
 dart run example/socket_hub_example.dart
 ```
 
+A Flutter web demo — toggle symbols, drop the socket, watch it resume — is
+live at <https://ctrlaltdevelop.github.io/socket_hub/>, source in
+[`example/demo`](example/demo). Run it locally with
+`cd example/demo && flutter run -d chrome`.
+
 ## Contributing
 
 Issues and pull requests are welcome on
@@ -444,6 +456,6 @@ dart format . && dart analyze --fatal-infos && dart test
 
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+AGPL-3.0-only — see [LICENSE](LICENSE).
 
 [`SubscriptionKey`]: https://pub.dev/documentation/socket_hub/latest/socket_hub/SubscriptionKey-class.html

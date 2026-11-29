@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+- `SocketChannelHub.watchConnectionState()` emits the current connection state
+  first and every change after, so a UI can paint the right state on build
+  instead of waiting for the next transition (`connectionStates` still does not
+  replay).
+- Flushing subscriptions is now O(changes) rather than O(live subscriptions):
+  the hub tracks the keys touched since the last flush instead of re-diffing
+  every active key, which matters for screens that hold hundreds of symbols.
+  A reconnect still re-sends everything. No behaviour change.
+- A Flutter web demo under `example/demo` runs the hub against
+  `MockSocketServer`, and a `pages.yml` workflow publishes it to GitHub Pages
+  on merge to `main`.
+
 ## 1.3.0
 
 - `SubscriptionKey.tryParse` reads a key back from an id that might not be

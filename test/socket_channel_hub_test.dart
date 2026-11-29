@@ -47,6 +47,7 @@ SubscriptionKey trades(String symbol) =>
     SubscriptionKey('trades', <String, String>{'symbol': symbol});
 
 void main() {
+  watchAndFlushTests();
   group('reference counting', () {
     test('several streams opened in one turn cost a single frame', () async {
       final FakeTransport transport = FakeTransport();
@@ -824,4 +825,54 @@ class _AlwaysLoginCodec extends SocketCodec<Payload> {
     socket.send(jsonEncode(<String, Object?>{'op': 'login', 'token': 't'}));
     await socket.expect('login', timeout: timeout);
   }
+}
+
+void watchAndFlushTests() {
+  group('watchConnectionState', () {
+    test('replays the current state, then every change', () async {
+      final FakeTransport transport = FakeTransport();
+      final SocketChannelHub<Payload> hub = SocketChannelHub<Payload>(
+        transport: () => transport,
+        codec: codec(),
+      );
+      addTearDown(hub.dispose);
+
+      final List<SocketConnectionState> seen = <SocketConnectionState>[];
+      final StreamSubscription<SocketConnectionState> sub = hub
+          .watchConnectionState()
+          .listen(seen.add);
+      await settle();
+      expect(seen, <SocketConnectionState>[SocketConnectionState.idle]);
+
+      await hub.connect();
+      await settle();
+      expect(seen.last, SocketConnectionState.ready);
+      await sub.cancel();
+    });
+  });
+
+  group('incremental flush', () {
+    test(
+      'a later change sends only that key, and reconnect sends all',
+      () async {
+        final FakeTransport transport = FakeTransport();
+        final SocketChannelHub<Payload> hub = SocketChannelHub<Payload>(
+          transport: () => transport,
+          codec: codec(),
+        );
+        addTearDown(hub.dispose);
+
+        hub.stream(ticker('BTC')).listen((_) {});
+        hub.stream(ticker('ETH')).listen((_) {});
+        await hub.whenReady();
+        await settle();
+        transport.sent.clear();
+
+        hub.stream(ticker('SOL')).listen((_) {});
+        await settle();
+        expect(argsOf(transport.sent, 'subscribe'), hasLength(1));
+        expect(hub.wireSubscriptions, hasLength(3));
+      },
+    );
+  });
 }

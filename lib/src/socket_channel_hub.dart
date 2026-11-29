@@ -132,6 +132,9 @@ class SocketChannelHub<T> {
   final Map<SubscriptionKey, int> _refCounts = <SubscriptionKey, int>{};
   final Set<SubscriptionKey> _onWire = <SubscriptionKey>{};
   final Map<SubscriptionKey, T> _latest = <SubscriptionKey, T>{};
+  // Keys whose wanted/on-wire status may have changed since the last flush, so
+  // a flush costs O(changes) rather than O(every live subscription).
+  final Set<SubscriptionKey> _dirty = <SubscriptionKey>{};
 
   final StreamController<SocketConnectionState> _states =
       StreamController<SocketConnectionState>.broadcast();
@@ -161,6 +164,13 @@ class SocketChannelHub<T> {
 
   /// Every change to [connectionState]. Broadcast; does not replay.
   Stream<SocketConnectionState> get connectionStates => _states.stream;
+
+  /// [connectionState] now, then every change — for a UI that must paint the
+  /// current state without waiting for the next transition.
+  Stream<SocketConnectionState> watchConnectionState() async* {
+    yield _state;
+    yield* _states.stream;
+  }
 
   /// Every control frame the codec reported, whether it named an error or not.
   ///
@@ -270,6 +280,7 @@ class SocketChannelHub<T> {
     final int next = (_refCounts[key] ?? 0) + 1;
     _refCounts[key] = next;
     if (next != 1) return;
+    _dirty.add(key);
     _scheduleFlush();
     if (autoConnect) unawaited(_ensureConnected());
   }
@@ -284,6 +295,7 @@ class SocketChannelHub<T> {
       // cancel brought the count here is still unwinding, and a done event
       // now would race it. Unreferenced, it is collected either way.
       _controllers.remove(key);
+      _dirty.add(key);
       _scheduleFlush();
     } else {
       _refCounts[key] = current - 1;
@@ -301,20 +313,25 @@ class SocketChannelHub<T> {
 
   /// Brings the wire in line with what callers want.
   ///
-  /// Works from the difference between the two sets rather than from a queue
-  /// of deltas, so a subscribe and an unsubscribe of the same key in one turn
-  /// cancel out, and a reconnect is this same call with an empty wire set.
-  void _reconcile() {
+  /// Looks only at the keys touched since the last flush, comparing what is
+  /// wanted with what is on the wire, so a subscribe and an unsubscribe of the
+  /// same key in one turn cancel out. A reconnect passes [full] — the wire set
+  /// is empty then, so every wanted key is looked at.
+  void _reconcile({bool full = false}) {
     if (_disposed || !_state.isReady) return;
 
-    final List<SubscriptionKey> toSubscribe = <SubscriptionKey>[
-      for (final SubscriptionKey key in _refCounts.keys)
-        if (!_onWire.contains(key)) key,
-    ];
-    final List<SubscriptionKey> toUnsubscribe = <SubscriptionKey>[
-      for (final SubscriptionKey key in _onWire)
-        if (!_refCounts.containsKey(key)) key,
-    ];
+    final Iterable<SubscriptionKey> candidates = full
+        ? <SubscriptionKey>{..._refCounts.keys, ..._onWire}
+        : _dirty;
+    final List<SubscriptionKey> toSubscribe = <SubscriptionKey>[];
+    final List<SubscriptionKey> toUnsubscribe = <SubscriptionKey>[];
+    for (final SubscriptionKey key in candidates) {
+      final bool wanted = _refCounts.containsKey(key);
+      final bool onWire = _onWire.contains(key);
+      if (wanted && !onWire) toSubscribe.add(key);
+      if (!wanted && onWire) toUnsubscribe.add(key);
+    }
+    _dirty.clear();
 
     if (toSubscribe.isNotEmpty) {
       final Object? frame = codec.encodeSubscribe(toSubscribe);
@@ -454,7 +471,7 @@ class SocketChannelHub<T> {
       ..start();
     _setState(SocketConnectionState.ready);
     _startTimers();
-    _reconcile();
+    _reconcile(full: true);
   }
 
   /// Whether [transport] has been superseded — the hub moved on while an await
