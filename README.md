@@ -29,6 +29,9 @@ Pure Dart, so it works in Flutter apps, server code and CLIs alike. Its only
 dependency is `web_socket_channel`, and even that is behind an interface you can
 replace.
 
+**[Try the live demo →](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle
+symbols, drop the socket and watch every subscription resume.
+
 ## Why
 
 Multiplexing one socket across a screenful of widgets is the same problem every
