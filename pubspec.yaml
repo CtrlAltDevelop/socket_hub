@@ -22,7 +22,7 @@ topics:
 # `web_socket_channel` 3.0.3 starts at 3.3.0, so the bound is a house rule
 # rather than a requirement of the source.
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 dependencies:
   web_socket_channel: ">=3.0.0 <4.0.0"
