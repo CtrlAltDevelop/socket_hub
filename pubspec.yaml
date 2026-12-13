@@ -17,12 +17,12 @@ topics:
 # No `flutter:` constraint on purpose: the package is pure Dart, and declaring
 # one would make the Flutter SDK mandatory for server and CLI consumers.
 #
-# The floor is Dart 3.12, the SDK every package here is gated on — Flutter
+# The floor is Dart 3.14.3, the SDK every package here is gated on — Flutter
 # 3.44.0 for anyone on Flutter. The code needs nothing newer than Dart 3.0 and
 # `web_socket_channel` 3.0.3 starts at 3.3.0, so the bound is a house rule
 # rather than a requirement of the source.
 environment:
-  sdk: ^3.14.0
+  sdk: ^3.14.3
 
 dependencies:
   web_socket_channel: ">=3.0.0 <4.0.0"
