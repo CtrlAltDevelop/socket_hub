@@ -103,6 +103,7 @@ class SocketChannelHub<T> {
     this.queueOutgoing = false,
     this.maxQueuedFrames = 100,
     this.onEvent,
+    this.latestMaxAge,
   }) : assert(
          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
          'maxMissedHeartbeats must be positive',
@@ -124,6 +125,12 @@ class SocketChannelHub<T> {
 
   /// The most frames held by [queueOutgoing]; the oldest is dropped past it.
   final int maxQueuedFrames;
+
+  /// With [retainLatest] on, a retained payload older than this is discarded
+  /// instead of replayed to a new listener, so a screen never paints a price
+  /// from minutes ago as if it were current. Null (the default) keeps it
+  /// until the next payload or the last unsubscribe.
+  final Duration? latestMaxAge;
 
   /// Called with every lifecycle event, for logging or metrics export. An
   /// exception it throws is swallowed so a bad hook cannot break the hub.
@@ -160,6 +167,9 @@ class SocketChannelHub<T> {
   final Map<SubscriptionKey, int> _refCounts = <SubscriptionKey, int>{};
   final Set<SubscriptionKey> _onWire = <SubscriptionKey>{};
   final Map<SubscriptionKey, T> _latest = <SubscriptionKey, T>{};
+  final Map<SubscriptionKey, Duration> _latestAt =
+      <SubscriptionKey, Duration>{};
+  final Stopwatch _clock = Stopwatch()..start();
   // Keys whose wanted/on-wire status may have changed since the last flush, so
   // a flush costs O(changes) rather than O(every live subscription).
   final Set<SubscriptionKey> _dirty = <SubscriptionKey>{};
@@ -283,7 +293,7 @@ class SocketChannelHub<T> {
       );
       // containsKey, not a null check on the value: with a nullable T a null
       // payload is a payload, and a new listener should see it like any other.
-      if (retainLatest && _latest.containsKey(key)) {
+      if (retainLatest && _hasFreshLatest(key)) {
         out.add(_latest[key] as T);
       }
       // Released before the inner cancel is awaited, not after: awaiting first
@@ -320,6 +330,17 @@ class SocketChannelHub<T> {
   StreamController<T> _controllerFor(SubscriptionKey key) => _controllers
       .putIfAbsent(key, () => StreamController<T>.broadcast(sync: true));
 
+  bool _hasFreshLatest(SubscriptionKey key) {
+    if (!_latest.containsKey(key)) return false;
+    final Duration? maxAge = latestMaxAge;
+    if (maxAge == null || _clock.elapsed - _latestAt[key]! <= maxAge) {
+      return true;
+    }
+    _latest.remove(key);
+    _latestAt.remove(key);
+    return false;
+  }
+
   void _retain(SubscriptionKey key) {
     final int next = (_refCounts[key] ?? 0) + 1;
     _refCounts[key] = next;
@@ -334,6 +355,7 @@ class SocketChannelHub<T> {
     if (current <= 1) {
       _refCounts.remove(key);
       _latest.remove(key);
+      _latestAt.remove(key);
       // Dropped, not kept: a session cycling through symbols would otherwise
       // grow this map for its whole life. Not closed — the listener whose
       // cancel brought the count here is still unwinding, and a done event
@@ -476,6 +498,7 @@ class SocketChannelHub<T> {
     _controllers.clear();
     _refCounts.clear();
     _latest.clear();
+    _latestAt.clear();
     for (final StreamController<T> controller in controllers) {
       await controller.close();
     }
@@ -819,6 +842,7 @@ class SocketChannelHub<T> {
       // pushes hundreds of symbols cannot grow the cache without bound.
       if (retainLatest && _refCounts.containsKey(key)) {
         _latest[key] = payload.value;
+        _latestAt[key] = _clock.elapsed;
       }
       if (controller != null && !controller.isClosed) {
         controller.add(payload.value);
