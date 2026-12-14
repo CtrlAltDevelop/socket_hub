@@ -243,6 +243,9 @@ class SocketChannelHub<T> {
   /// Whether anything still listens to [connectionStates]. For leak checks.
   bool get debugHasStateListeners => _states.hasListener;
 
+  /// Whether anything still listens to [controlFrames]. For leak checks.
+  bool get debugHasControlListeners => _controls.hasListener;
+
   // ---------------------------------------------------------------- streams
 
   /// The payloads routed to [key].
@@ -696,6 +699,45 @@ class SocketChannelHub<T> {
       return true;
     }
     return _sendRaw(frame);
+  }
+
+  /// Sends [frame] and completes with the first control frame [isReply]
+  /// accepts — a request/response call over the socket.
+  ///
+  /// The correlation id lives in the frame, which this package does not model:
+  /// put an id in [frame] and have [isReply] compare it with the id in
+  /// `SocketControl.frame`. Replies that do not match are left for everyone
+  /// else on [controlFrames].
+  ///
+  /// Throws a [StateError] if [frame] cannot be sent (or the hub closes while
+  /// waiting) and a [TimeoutException] after [timeout]. Honours
+  /// [queueOutgoing]: a request made while disconnected waits for the socket.
+  Future<SocketControl<Object?>> request(
+    Object frame, {
+    required bool Function(SocketControl<Object?> control) isReply,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    // Listening before sending, so a reply that lands at once is not missed.
+    final Completer<SocketControl<Object?>> reply =
+        Completer<SocketControl<Object?>>();
+    final StreamSubscription<SocketControl<Object?>> sub = controlFrames.listen(
+      (SocketControl<Object?> control) {
+        if (!reply.isCompleted && isReply(control)) reply.complete(control);
+      },
+      onDone: () {
+        if (!reply.isCompleted) {
+          reply.completeError(StateError('The hub closed before a reply.'));
+        }
+      },
+    );
+    try {
+      if (!send(frame)) {
+        throw StateError('Cannot send the request: the hub is not connected.');
+      }
+      return await reply.future.timeout(timeout);
+    } finally {
+      await sub.cancel();
+    }
   }
 
   void _enqueue(Object frame) {
