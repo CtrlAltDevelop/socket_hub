@@ -105,14 +105,22 @@ class SocketChannelHub<T> {
     this.onEvent,
     this.latestMaxAge,
     this.beforeConnect,
+    this.fallbackTransports = const <SocketTransportFactory>[],
   }) : assert(
          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
          'maxMissedHeartbeats must be positive',
        ),
        assert(maxQueuedFrames > 0, 'maxQueuedFrames must be positive'),
-       _transportFactory = transport;
+       _factories = <SocketTransportFactory>[transport, ...fallbackTransports];
 
-  final SocketTransportFactory _transportFactory;
+  final List<SocketTransportFactory> _factories;
+  int _endpointIndex = 0;
+
+  /// Further endpoints to try, in order, when a connection attempt fails
+  /// before the socket is ready. The primary `transport` goes first; each
+  /// failed attempt moves to the next endpoint and wraps around. A drop of an
+  /// already-open socket retries the same endpoint first. Empty by default.
+  final List<SocketTransportFactory> fallbackTransports;
 
   /// Treat the socket as dead once this many heartbeats in a row go out with
   /// nothing received since the first. Needs [heartbeatInterval]; null (the
@@ -534,7 +542,7 @@ class SocketChannelHub<T> {
       if (_disposed || _state == SocketConnectionState.idle) return;
     }
 
-    final SocketTransport transport = _transportFactory();
+    final SocketTransport transport = _factories[_endpointIndex]();
     _transport = transport;
     _onWire.clear();
 
@@ -594,6 +602,7 @@ class SocketChannelHub<T> {
     if (_failing || _disposed) return;
     _failing = true;
     final bool wasReady = _state.isReady;
+    if (!wasReady) _endpointIndex = (_endpointIndex + 1) % _factories.length;
     _metrics = _metrics.copyWith(failures: _metrics.failures + 1);
     _report('Connection failed', error: error, stackTrace: stackTrace);
     if (wasReady) _emit(SocketHubEventType.disconnected, error: error);
