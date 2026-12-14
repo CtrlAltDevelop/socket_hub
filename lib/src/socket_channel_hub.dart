@@ -106,9 +106,15 @@ class SocketChannelHub<T> {
     this.latestMaxAge,
     this.beforeConnect,
     this.fallbackTransports = const <SocketTransportFactory>[],
+    this.maxSendsPerWindow,
+    this.sendWindow = const Duration(seconds: 1),
   }) : assert(
          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
          'maxMissedHeartbeats must be positive',
+       ),
+       assert(
+         maxSendsPerWindow == null || maxSendsPerWindow > 0,
+         'maxSendsPerWindow must be positive',
        ),
        assert(maxQueuedFrames > 0, 'maxQueuedFrames must be positive'),
        _factories = <SocketTransportFactory>[transport, ...fallbackTransports];
@@ -146,6 +152,15 @@ class SocketChannelHub<T> {
   /// If it throws, the attempt counts as failed and the [reconnectPolicy]
   /// decides what happens next. Null (the default) does nothing.
   final Future<void> Function()? beforeConnect;
+
+  /// Caps [send] at this many frames per [sendWindow]; frames past the cap are
+  /// held and released in order as the window frees up, never dropped. Applies
+  /// to [send] only — the hub's own subscribe, unsubscribe and heartbeat
+  /// frames are not limited. Null (the default) means no limit.
+  final int? maxSendsPerWindow;
+
+  /// The window [maxSendsPerWindow] is counted over.
+  final Duration sendWindow;
 
   /// Called with every lifecycle event, for logging or metrics export. An
   /// exception it throws is swallowed so a bad hook cannot break the hub.
@@ -195,6 +210,9 @@ class SocketChannelHub<T> {
       StreamController<SocketControl<Object?>>.broadcast();
 
   final Queue<Object> _outbox = Queue<Object>();
+  final Queue<Object> _deferred = Queue<Object>();
+  final Queue<Duration> _sendTimes = Queue<Duration>();
+  Timer? _drainTimer;
   SocketHubMetrics _metrics = const SocketHubMetrics();
   int _missedHeartbeats = 0;
   bool _hasConnectedBefore = false;
@@ -264,6 +282,9 @@ class SocketChannelHub<T> {
 
   /// How many frames [send] is holding for the next connection.
   int get queuedFrameCount => _outbox.length;
+
+  /// How many frames [maxSendsPerWindow] is holding back right now.
+  int get deferredFrameCount => _deferred.length;
 
   /// Whether anything still listens to [connectionStates]. For leak checks.
   bool get debugHasStateListeners => _states.hasListener;
@@ -502,6 +523,9 @@ class SocketChannelHub<T> {
     if (_disposed) return;
     _disposed = true;
     _outbox.clear();
+    _deferred.clear();
+    _drainTimer?.cancel();
+    _drainTimer = null;
     _cancelReconnect();
     await _teardownSocket();
     _setState(SocketConnectionState.closed);
@@ -589,6 +613,7 @@ class SocketChannelHub<T> {
       _emit(SocketHubEventType.resubscribed);
     }
     _flushOutbox();
+    _drainDeferred();
   }
 
   /// Whether [transport] has been superseded — the hub moved on while an await
@@ -618,6 +643,9 @@ class SocketChannelHub<T> {
       );
       _disposed = true;
       _outbox.clear();
+      _deferred.clear();
+      _drainTimer?.cancel();
+      _drainTimer = null;
       _setState(SocketConnectionState.closed);
       for (final StreamController<T> controller in _controllers.values) {
         if (controller.hasListener) controller.addError(error, stackTrace);
@@ -750,7 +778,46 @@ class SocketChannelHub<T> {
       _enqueue(frame);
       return true;
     }
+    final int? cap = maxSendsPerWindow;
+    if (cap != null && _state.isReady) {
+      if (_deferred.isNotEmpty || !_takeSlot(cap)) {
+        _deferred.addLast(frame);
+        _scheduleDrain();
+        return true;
+      }
+    }
     return _sendRaw(frame);
+  }
+
+  bool _takeSlot(int cap) {
+    final Duration now = _clock.elapsed;
+    while (_sendTimes.isNotEmpty && now - _sendTimes.first >= sendWindow) {
+      _sendTimes.removeFirst();
+    }
+    if (_sendTimes.length >= cap) return false;
+    _sendTimes.addLast(now);
+    return true;
+  }
+
+  void _scheduleDrain() {
+    if (_drainTimer != null || _disposed) return;
+    final Duration wait = _sendTimes.isEmpty
+        ? Duration.zero
+        : _sendTimes.first + sendWindow - _clock.elapsed;
+    _drainTimer = Timer(wait.isNegative ? Duration.zero : wait, () {
+      _drainTimer = null;
+      _drainDeferred();
+    });
+  }
+
+  void _drainDeferred() {
+    final int? cap = maxSendsPerWindow;
+    if (cap == null || _disposed || !_state.isReady) return;
+    while (_deferred.isNotEmpty && _takeSlot(cap)) {
+      if (!_sendRaw(_deferred.first)) break;
+      _deferred.removeFirst();
+    }
+    if (_deferred.isNotEmpty) _scheduleDrain();
   }
 
   /// Sends [frame] and completes with the first control frame [isReply]
