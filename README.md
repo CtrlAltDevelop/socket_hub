@@ -1,5 +1,8 @@
 # socket_hub
 
+**▶ [Live demo](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle symbols, drop the socket and watch every
+subscription resume.
+
 [![pub package](https://img.shields.io/pub/v/socket_hub.svg)](https://pub.dev/packages/socket_hub)
 [![pub points](https://img.shields.io/pub/points/socket_hub)](https://pub.dev/packages/socket_hub/score)
 [![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml)
@@ -28,9 +31,6 @@ hub.stream(SubscriptionKey('trades', {'symbol': 'BTCUSDT'})).listen(onTrade);
 Pure Dart, so it works in Flutter apps, server code and CLIs alike. Its only
 dependency is `web_socket_channel`, and even that is behind an interface you can
 replace.
-
-**[Try the live demo →](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle
-symbols, drop the socket and watch every subscription resume.
 
 ## Why
 
