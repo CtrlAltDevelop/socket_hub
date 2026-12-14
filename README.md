@@ -338,6 +338,41 @@ and reconnects it. Both are off by default, and independent of one another — a
 protocol that needs no ping can still set `idleTimeout` alone, and the silence
 is noticed somewhere between that timeout and one and a half times it.
 
+### Dead-connection detection
+
+`maxMissedHeartbeats` counts heartbeats sent with nothing received since, and
+reconnects at the limit — a dead link is noticed in about
+`heartbeatInterval * maxMissedHeartbeats`, without waiting for `idleTimeout`.
+
+### Backoff jitter
+
+`ReconnectPolicy(jitterMode: JitterMode.full)` waits a uniform time between
+zero and the backoff delay; `JitterMode.equal` keeps at least half of it. The
+default, `JitterMode.symmetric`, is the existing plus-or-minus `jitter`.
+
+### Queueing while disconnected
+
+```dart
+final hub = SocketChannelHub<Payload>(
+  transport: …, codec: …,
+  queueOutgoing: true,   // send() holds frames while not ready
+  maxQueuedFrames: 100,  // oldest dropped past this
+);
+hub.send(orderFrame);    // true: sent, or queued and sent on reconnect
+```
+
+Queued frames go out in order after subscriptions are re-sent. The queue is
+cleared on `dispose()`. With `queueOutgoing` off, `send` returns false when
+the socket is down, as before.
+
+### Metrics and hooks
+
+`hub.metrics` is an immutable `SocketHubMetrics` snapshot (connects,
+reconnects, failures, dead connections, frames sent/received/queued/dropped).
+`onEvent` receives a `SocketHubEvent` for connect, disconnect, scheduled
+reconnect, resubscribe, dead connection, queue flush and queue overflow.
+Exceptions thrown by the hook are swallowed and logged.
+
 ### Backgrounding
 
 `disconnect()` closes the socket and stops retrying but keeps every
