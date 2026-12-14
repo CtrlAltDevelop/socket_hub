@@ -37,6 +37,7 @@
 library;
 
 export 'src/connection_state.dart';
+export 'src/hub_metrics.dart';
 export 'src/json_socket_codec.dart';
 export 'src/reconnect_policy.dart';
 export 'src/socket_channel_hub.dart';
