@@ -3,8 +3,9 @@ description: >-
   One WebSocket, many channels — ref-counted subscriptions derived from stream
   listeners, batched frames, typed payload routing and resubscribe on reconnect.
 version: 1.4.1
-homepage: https://github.com/CtrlAltDevelop
+homepage: https://ctrlaltdevelop.github.io/socket_hub/
 repository: https://github.com/CtrlAltDevelop/socket_hub
+documentation: https://pub.dev/documentation/socket_hub/latest/
 issue_tracker: https://github.com/CtrlAltDevelop/socket_hub/issues
 
 topics:
