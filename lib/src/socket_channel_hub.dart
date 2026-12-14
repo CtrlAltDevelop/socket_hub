@@ -104,6 +104,7 @@ class SocketChannelHub<T> {
     this.maxQueuedFrames = 100,
     this.onEvent,
     this.latestMaxAge,
+    this.beforeConnect,
   }) : assert(
          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
          'maxMissedHeartbeats must be positive',
@@ -131,6 +132,12 @@ class SocketChannelHub<T> {
   /// from minutes ago as if it were current. Null (the default) keeps it
   /// until the next payload or the last unsubscribe.
   final Duration? latestMaxAge;
+
+  /// Awaited before every connection attempt, first connect and reconnects
+  /// alike — the place to refresh an auth token the transport factory reads.
+  /// If it throws, the attempt counts as failed and the [reconnectPolicy]
+  /// decides what happens next. Null (the default) does nothing.
+  final Future<void> Function()? beforeConnect;
 
   /// Called with every lifecycle event, for logging or metrics export. An
   /// exception it throws is swallowed so a bad hook cannot break the hub.
@@ -513,6 +520,19 @@ class SocketChannelHub<T> {
           ? SocketConnectionState.connecting
           : SocketConnectionState.reconnecting,
     );
+
+    final Future<void> Function()? hook = beforeConnect;
+    if (hook != null) {
+      try {
+        await hook();
+      } on Object catch (error, stackTrace) {
+        if (_disposed || _state == SocketConnectionState.idle) return;
+        await _failConnection(error, stackTrace);
+        return;
+      }
+      // disconnect() or dispose() during the hook voids this attempt.
+      if (_disposed || _state == SocketConnectionState.idle) return;
+    }
 
     final SocketTransport transport = _transportFactory();
     _transport = transport;
