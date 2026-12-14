@@ -1,5 +1,19 @@
 import 'dart:math';
 
+/// How [ReconnectPolicy] randomises a delay.
+enum JitterMode {
+  /// The delay plus or minus `jitter` of itself. The default.
+  symmetric,
+
+  /// A uniform wait between zero and the delay ("full jitter"): spreads a
+  /// reconnecting fleet the most, at the cost of occasional near-zero waits.
+  full,
+
+  /// Half the delay plus a uniform wait up to the other half ("equal
+  /// jitter"): never reconnects sooner than half the backoff.
+  equal,
+}
+
 /// How long to wait before each reconnect attempt, and when to stop trying.
 ///
 /// The default is exponential backoff from 500 ms to 30 s with 20% jitter and
@@ -27,6 +41,7 @@ class ReconnectPolicy {
     this.factor = 2,
     this.jitter = 0.2,
     this.maxAttempts,
+    this.jitterMode = JitterMode.symmetric,
   }) : assert(factor >= 1, 'factor below 1 would shrink the delay'),
        assert(jitter >= 0 && jitter <= 1, 'jitter is a fraction of the delay'),
        assert(
@@ -40,7 +55,8 @@ class ReconnectPolicy {
       maxDelay = Duration.zero,
       factor = 1,
       jitter = 0,
-      maxAttempts = 0;
+      maxAttempts = 0,
+      jitterMode = JitterMode.symmetric;
 
   /// The wait before the first reconnect attempt.
   final Duration initialDelay;
@@ -53,6 +69,10 @@ class ReconnectPolicy {
 
   /// The fraction of each delay to randomise by, in either direction.
   final double jitter;
+
+  /// How the delay is randomised. [jitter] only applies to
+  /// [JitterMode.symmetric]; the other modes spread over the whole delay.
+  final JitterMode jitterMode;
 
   /// How many attempts to make before giving up, or null for no limit.
   final int? maxAttempts;
@@ -73,11 +93,21 @@ class ReconnectPolicy {
         initialDelay.inMicroseconds *
         pow(factor.toDouble(), attempt - 1).toDouble();
     final double capped = min(raw, maxDelay.inMicroseconds.toDouble());
+    final Random rng = random ?? _random;
+    switch (jitterMode) {
+      case JitterMode.full:
+        return Duration(microseconds: (capped * rng.nextDouble()).round());
+      case JitterMode.equal:
+        final double half = capped / 2;
+        return Duration(microseconds: (half + half * rng.nextDouble()).round());
+      case JitterMode.symmetric:
+        break;
+    }
     if (jitter == 0) return Duration(microseconds: capped.round());
 
     // nextDouble() is in [0, 1), so this spreads the delay across
     // [capped * (1 - jitter), capped * (1 + jitter)).
-    final double spread = ((random ?? _random).nextDouble() * 2 - 1) * jitter;
+    final double spread = (rng.nextDouble() * 2 - 1) * jitter;
     final double jittered = capped * (1 + spread);
     return Duration(microseconds: max(0, jittered).round());
   }
