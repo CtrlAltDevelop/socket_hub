@@ -1,16 +1,5 @@
 # Changelog
 
-## 1.6.0
-
-- `request()` sends a frame and completes with the matching control frame,
-  with a timeout.
-- `latestMaxAge` stops replaying stale retained payloads.
-- `beforeConnect` async hook runs before every connection attempt (token
-  refresh).
-- `fallbackTransports` fails over to other endpoints after failed attempts.
-- `maxSendsPerWindow` / `sendWindow` rate-limit `send()`, deferring the excess.
-- All additions are optional and off by default; no breaking change.
-
 ## 1.5.0
 
 - `maxMissedHeartbeats` reconnects after that many unanswered heartbeats.
@@ -20,6 +9,13 @@
   and flush them in order on reconnect.
 - `SocketChannelHub.metrics` and the `onEvent` hook expose connection
   counters and lifecycle events (including resubscribe after reconnect).
+- `request()` sends a frame and completes with the matching control frame,
+  with a timeout.
+- `latestMaxAge` stops replaying stale retained payloads.
+- `beforeConnect` async hook runs before every connection attempt (token
+  refresh).
+- `fallbackTransports` fails over to other endpoints after failed attempts.
+- `maxSendsPerWindow` / `sendWindow` rate-limit `send()`, deferring the excess.
 - Cleanup: `whenReady(timeout:)` and handshake `expect` no longer leave a
   subscription open after timing out; `dispose()` clears the outgoing queue.
 - All additions are optional and off by default; no breaking change.
