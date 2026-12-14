@@ -365,6 +365,42 @@ Queued frames go out in order after subscriptions are re-sent. The queue is
 cleared on `dispose()`. With `queueOutgoing` off, `send` returns false when
 the socket is down, as before.
 
+### Request/response
+
+```dart
+final reply = await hub.request(
+  '{"op":"getOrder","id":"42"}',
+  isReply: (c) => (c.frame as Map)['id'] == '42',
+  timeout: const Duration(seconds: 5),
+);
+```
+
+The correlation id lives in your frame; `isReply` picks the matching control
+frame. Throws `TimeoutException` on no reply and `StateError` if the frame
+cannot be sent.
+
+### Stale retained payloads
+
+`latestMaxAge: Duration(seconds: 30)` (with `retainLatest`) stops replaying a
+payload older than that to a new listener.
+
+### Refreshing a token before connecting
+
+`beforeConnect: () async => token = await refresh()` runs before every attempt;
+if it throws, the attempt fails and the reconnect policy takes over.
+
+### Endpoint failover
+
+`fallbackTransports: [backupA, backupB]` — each failed connection attempt moves
+to the next endpoint (wrapping); a drop of an open socket retries the same one
+first.
+
+### Send rate limit
+
+`maxSendsPerWindow: 10, sendWindow: Duration(seconds: 1)` holds `send()` frames
+past the cap and releases them in order, never dropping. Subscription and
+heartbeat frames are not limited. `deferredFrameCount` shows the backlog.
+
 ### Metrics and hooks
 
 `hub.metrics` is an immutable `SocketHubMetrics` snapshot (connects,
@@ -396,6 +432,10 @@ reused.
 | `codec` | — | The protocol |
 | `reconnectPolicy` | exponential | See above |
 | `retainLatest` | `false` | Keep and replay the last payload per subscription |
+| `latestMaxAge` | null | Discard a retained payload older than this instead of replaying it |
+| `beforeConnect` | null | Async hook awaited before every connection attempt |
+| `fallbackTransports` | `[]` | Extra endpoints tried in rotation after failed attempts |
+| `maxSendsPerWindow` / `sendWindow` | null / 1s | Cap on `send()` frames per window; excess is deferred |
 | `autoConnect` | `true` | Whether the first subscription opens the socket on its own |
 | `heartbeatInterval` | null | How often to send the codec's heartbeat |
 | `idleTimeout` | null | How long a silent socket may stay open |
