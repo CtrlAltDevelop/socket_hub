@@ -1,5 +1,8 @@
 # socket_hub
 
+**▶ [Live demo](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle symbols, drop the socket and watch every
+subscription resume.
+
 [![pub package](https://img.shields.io/pub/v/socket_hub.svg)](https://pub.dev/packages/socket_hub)
 [![pub points](https://img.shields.io/pub/points/socket_hub)](https://pub.dev/packages/socket_hub/score)
 [![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml)
@@ -28,9 +31,6 @@ hub.stream(SubscriptionKey('trades', {'symbol': 'BTCUSDT'})).listen(onTrade);
 Pure Dart, so it works in Flutter apps, server code and CLIs alike. Its only
 dependency is `web_socket_channel`, and even that is behind an interface you can
 replace.
-
-**[Try the live demo →](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle
-symbols, drop the socket and watch every subscription resume.
 
 ## Why
 
@@ -338,6 +338,77 @@ and reconnects it. Both are off by default, and independent of one another — a
 protocol that needs no ping can still set `idleTimeout` alone, and the silence
 is noticed somewhere between that timeout and one and a half times it.
 
+### Dead-connection detection
+
+`maxMissedHeartbeats` counts heartbeats sent with nothing received since, and
+reconnects at the limit — a dead link is noticed in about
+`heartbeatInterval * maxMissedHeartbeats`, without waiting for `idleTimeout`.
+
+### Backoff jitter
+
+`ReconnectPolicy(jitterMode: JitterMode.full)` waits a uniform time between
+zero and the backoff delay; `JitterMode.equal` keeps at least half of it. The
+default, `JitterMode.symmetric`, is the existing plus-or-minus `jitter`.
+
+### Queueing while disconnected
+
+```dart
+final hub = SocketChannelHub<Payload>(
+  transport: …, codec: …,
+  queueOutgoing: true,   // send() holds frames while not ready
+  maxQueuedFrames: 100,  // oldest dropped past this
+);
+hub.send(orderFrame);    // true: sent, or queued and sent on reconnect
+```
+
+Queued frames go out in order after subscriptions are re-sent. The queue is
+cleared on `dispose()`. With `queueOutgoing` off, `send` returns false when
+the socket is down, as before.
+
+### Request/response
+
+```dart
+final reply = await hub.request(
+  '{"op":"getOrder","id":"42"}',
+  isReply: (c) => (c.frame as Map)['id'] == '42',
+  timeout: const Duration(seconds: 5),
+);
+```
+
+The correlation id lives in your frame; `isReply` picks the matching control
+frame. Throws `TimeoutException` on no reply and `StateError` if the frame
+cannot be sent.
+
+### Stale retained payloads
+
+`latestMaxAge: Duration(seconds: 30)` (with `retainLatest`) stops replaying a
+payload older than that to a new listener.
+
+### Refreshing a token before connecting
+
+`beforeConnect: () async => token = await refresh()` runs before every attempt;
+if it throws, the attempt fails and the reconnect policy takes over.
+
+### Endpoint failover
+
+`fallbackTransports: [backupA, backupB]` — each failed connection attempt moves
+to the next endpoint (wrapping); a drop of an open socket retries the same one
+first.
+
+### Send rate limit
+
+`maxSendsPerWindow: 10, sendWindow: Duration(seconds: 1)` holds `send()` frames
+past the cap and releases them in order, never dropping. Subscription and
+heartbeat frames are not limited. `deferredFrameCount` shows the backlog.
+
+### Metrics and hooks
+
+`hub.metrics` is an immutable `SocketHubMetrics` snapshot (connects,
+reconnects, failures, dead connections, frames sent/received/queued/dropped).
+`onEvent` receives a `SocketHubEvent` for connect, disconnect, scheduled
+reconnect, resubscribe, dead connection, queue flush and queue overflow.
+Exceptions thrown by the hook are swallowed and logged.
+
 ### Backgrounding
 
 `disconnect()` closes the socket and stops retrying but keeps every
@@ -361,6 +432,10 @@ reused.
 | `codec` | — | The protocol |
 | `reconnectPolicy` | exponential | See above |
 | `retainLatest` | `false` | Keep and replay the last payload per subscription |
+| `latestMaxAge` | null | Discard a retained payload older than this instead of replaying it |
+| `beforeConnect` | null | Async hook awaited before every connection attempt |
+| `fallbackTransports` | `[]` | Extra endpoints tried in rotation after failed attempts |
+| `maxSendsPerWindow` / `sendWindow` | null / 1s | Cap on `send()` frames per window; excess is deferred |
 | `autoConnect` | `true` | Whether the first subscription opens the socket on its own |
 | `heartbeatInterval` | null | How often to send the codec's heartbeat |
 | `idleTimeout` | null | How long a silent socket may stay open |
