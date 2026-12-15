@@ -1,13 +1,13 @@
 # socket_hub
 
-**▶ [Live demo](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle symbols, drop the socket and watch every
+**▶ [Live demo](https://ctrlaltdev.me/socket_hub/)** — toggle symbols, drop the socket and watch every
 subscription resume.
 
 [![pub package](https://img.shields.io/pub/v/socket_hub.svg)](https://pub.dev/packages/socket_hub)
 [![pub points](https://img.shields.io/pub/points/socket_hub)](https://pub.dev/packages/socket_hub/score)
 [![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/socket_hub/blob/main/LICENSE)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/socket_hub/)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/socket_hub/)
 [![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/socket_hub)](https://github.com/CtrlAltDevelop/socket_hub/commits)
 
@@ -512,7 +512,7 @@ dart run example/socket_hub_example.dart
 ```
 
 A Flutter web demo — toggle symbols, drop the socket, watch it resume — is
-live at <https://ctrlaltdevelop.github.io/socket_hub/>, source in
+live at <https://ctrlaltdev.me/socket_hub/>, source in
 [`example/demo`](example/demo). Run it locally with
 `cd example/demo && flutter run -d chrome`.
 
