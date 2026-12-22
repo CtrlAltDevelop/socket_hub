@@ -1,10 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
 - Lowered the SDK floor to Dart 3.4.0.
-
-## 1.6.0
 
 New, all optional:
 
