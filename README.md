@@ -15,7 +15,7 @@ subscription resume.
 [![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/socket_hub/blob/main/LICENSE)
 [![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/socket_hub/)
-[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.4-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/socket_hub/main)](https://github.com/CtrlAltDevelop/socket_hub/commits/main)
 
 One WebSocket, many channels. A hub owns the connection and hands out **a
@@ -73,11 +73,9 @@ dependencies:
   socket_hub: ">=1.4.0 <2.0.0"
 ```
 
-Requires Dart 3.12.0 or newer — Flutter 3.44.0 or newer, if you are on
-Flutter. The code needs nothing newer than Dart 3.0 — the
-floor is the one every package here is gated on. There is no `flutter`
-constraint in `pubspec.yaml`, so the package still resolves in server and CLI
-projects with no Flutter SDK installed.
+Requires Dart 3.4.0 or newer (Flutter 3.22.0 or newer, if you are on
+Flutter). There is no `flutter` constraint in `pubspec.yaml`, so the package
+still resolves in server and CLI projects with no Flutter SDK installed.
 
 ## Subscriptions
 

@@ -18,8 +18,10 @@ const ReconnectPolicy slow = ReconnectPolicy(
 
 Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
-int scheduled(List<SocketHubEvent> events) =>
-    events.where((SocketHubEvent e) => e.type == .reconnectScheduled).length;
+int scheduled(List<SocketHubEvent> events) => events
+    .where(
+        (SocketHubEvent e) => e.type == SocketHubEventType.reconnectScheduled)
+    .length;
 
 void main() {
   test('a failed manual connect during backoff schedules again', () async {
@@ -49,7 +51,9 @@ void main() {
       reconnectPolicy: slow,
       onEvent: (SocketHubEvent e) {
         events.add(e);
-        if (e.type == .disconnected) unawaited(hub.disconnect());
+        if (e.type == SocketHubEventType.disconnected) {
+          unawaited(hub.disconnect());
+        }
       },
     );
     addTearDown(hub.dispose);
