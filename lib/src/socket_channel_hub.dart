@@ -230,6 +230,8 @@ class SocketChannelHub<T> {
   int _attempt = 0;
   bool _flushScheduled = false;
   bool _failing = false;
+  // Bumped by disconnect(), so work that was in flight can tell it is void.
+  int _epoch = 0;
   bool _disposed = false;
 
   SocketConnectionState _state = SocketConnectionState.idle;
@@ -463,7 +465,14 @@ class SocketChannelHub<T> {
 
   Future<void> _ensureConnected() {
     if (_disposed || _state.isReady) return Future<void>.value();
-    return _opening ??= _open().whenComplete(() => _opening = null);
+    final Future<void>? pending = _opening;
+    if (pending != null) return pending;
+    late final Future<void> attempt;
+    attempt = _open().whenComplete(() {
+      // disconnect() may have let a newer attempt take the slot.
+      if (identical(_opening, attempt)) _opening = null;
+    });
+    return _opening = attempt;
   }
 
   /// Completes the next time the hub reaches [SocketConnectionState.ready].
@@ -512,8 +521,13 @@ class SocketChannelHub<T> {
     // reporting itself twice; left set, it would swallow the failure of the
     // *next* attempt and leave the hub connecting with nothing scheduled.
     _failing = false;
-    await _teardownSocket();
+    _epoch++;
+    _opening = null;
+    // Idle before the close is awaited, so a connect() made meanwhile does not
+    // see a hub that still looks ready.
+    final Future<void> closing = _teardownSocket();
     if (!_disposed) _setState(SocketConnectionState.idle);
+    await closing;
   }
 
   /// Closes the socket and every stream, for good.
@@ -547,6 +561,9 @@ class SocketChannelHub<T> {
 
   Future<void> _open() async {
     _cancelReconnect();
+    // The pending retry that would have cleared this was just cancelled.
+    _failing = false;
+    final int epoch = _epoch;
     _setState(
       _attempt == 0
           ? SocketConnectionState.connecting
@@ -558,15 +575,21 @@ class SocketChannelHub<T> {
       try {
         await hook();
       } on Object catch (error, stackTrace) {
-        if (_disposed || _state == SocketConnectionState.idle) return;
+        if (_disposed || epoch != _epoch) return;
         await _failConnection(error, stackTrace);
         return;
       }
       // disconnect() or dispose() during the hook voids this attempt.
-      if (_disposed || _state == SocketConnectionState.idle) return;
+      if (_disposed || epoch != _epoch) return;
     }
 
-    final SocketTransport transport = _factories[_endpointIndex]();
+    final SocketTransport transport;
+    try {
+      transport = _factories[_endpointIndex]();
+    } on Object catch (error, stackTrace) {
+      await _failConnection(error, stackTrace);
+      return;
+    }
     _transport = transport;
     _onWire.clear();
 
@@ -612,8 +635,9 @@ class SocketChannelHub<T> {
     if (isReconnect && _onWire.isNotEmpty) {
       _emit(SocketHubEventType.resubscribed);
     }
-    _flushOutbox();
+    // Deferred frames were sent before anything now queued.
     _drainDeferred();
+    _flushOutbox();
   }
 
   /// Whether [transport] has been superseded — the hub moved on while an await
@@ -626,13 +650,15 @@ class SocketChannelHub<T> {
     // done event, then a failed send. The first one owns the reconnect.
     if (_failing || _disposed) return;
     _failing = true;
+    // Read before any hook runs: onEvent may call disconnect().
+    final int epoch = _epoch;
     final bool wasReady = _state.isReady;
     if (!wasReady) _endpointIndex = (_endpointIndex + 1) % _factories.length;
     _metrics = _metrics.copyWith(failures: _metrics.failures + 1);
     _report('Connection failed', error: error, stackTrace: stackTrace);
     if (wasReady) _emit(SocketHubEventType.disconnected, error: error);
     await _teardownSocket();
-    if (_disposed) return;
+    if (_disposed || epoch != _epoch) return;
 
     _attempt++;
     final Duration? delay = reconnectPolicy.delayFor(_attempt, random: random);
@@ -676,10 +702,10 @@ class SocketChannelHub<T> {
     _idleTimer = null;
     final StreamSubscription<dynamic>? sub = _socketSub;
     _socketSub = null;
-    await sub?.cancel();
     final SocketTransport? transport = _transport;
     _transport = null;
     _onWire.clear();
+    await sub?.cancel();
     await transport?.close();
   }
 
@@ -872,8 +898,15 @@ class SocketChannelHub<T> {
 
   void _flushOutbox() {
     if (_outbox.isEmpty) return;
+    final int? cap = maxSendsPerWindow;
     int sent = 0;
     while (_outbox.isNotEmpty) {
+      if (cap != null && (_deferred.isNotEmpty || !_takeSlot(cap))) {
+        _deferred.addAll(_outbox);
+        _outbox.clear();
+        _scheduleDrain();
+        break;
+      }
       // Peeked, not popped: a failed send keeps the frame for the next socket.
       if (!_sendRaw(_outbox.first)) break;
       _outbox.removeFirst();
