@@ -99,6 +99,7 @@ class JsonSocketCodec<T> extends SocketCodec<T> {
     this.subscribeOp = 'subscribe',
     this.unsubscribeOp = 'unsubscribe',
     this.heartbeatFrame,
+    this.pingReply,
   }) : _parsers = Map<String, JsonPayloadParser<T>>.unmodifiable(parsers),
        _keyFields = Set<String>.unmodifiable(keyFields),
        _channelKeyFields = Map<String, Set<String>>.unmodifiable(
@@ -146,6 +147,15 @@ class JsonSocketCodec<T> extends SocketCodec<T> {
   /// The keepalive frame, or null for a server that needs none.
   final Map<String, Object?>? heartbeatFrame;
 
+  /// Answers a server ping: given an inbound frame, returns the frame to send
+  /// back, or null when it is not a ping.
+  ///
+  /// ```dart
+  /// pingReply: (frame) =>
+  ///     frame['op'] == 'ping' ? {'op': 'pong', 'ts': frame['ts']} : null,
+  /// ```
+  final Map<String, Object?>? Function(Map<String, Object?> frame)? pingReply;
+
   /// The key fields for [channel].
   Set<String> keyFieldsFor(String channel) =>
       _channelKeyFields[channel] ?? _keyFields;
@@ -181,8 +191,22 @@ class JsonSocketCodec<T> extends SocketCodec<T> {
     }
 
     final Object? op = json[opField];
+    final Map<String, Object?>? pong = pingReply?.call(json);
+    if (pong != null) {
+      return SocketControl<T>(
+        op is String ? op : 'ping',
+        frame: json,
+        reply: jsonEncode(pong),
+      );
+    }
     if (op is String && (controlOps?.contains(op) ?? true)) {
-      return SocketControl<T>(op, error: _errorIn(json), frame: json);
+      final Object? error = _errorIn(json);
+      return SocketControl<T>(
+        op,
+        error: error,
+        frame: json,
+        keys: error == null ? const <SubscriptionKey>[] : _keysIn(json),
+      );
     }
 
     final Map<String, Object?>? args = _asJsonMap(json[argsField]);
@@ -232,6 +256,35 @@ class JsonSocketCodec<T> extends SocketCodec<T> {
         if (_fanOutChannels.contains(channel)) SubscriptionKey(channel),
       ],
     );
+  }
+
+  // An echoed `args` entry is the subscribe entry verbatim, so all of it is
+  // the key; a top-level frame carries other fields, so only the key ones are.
+  List<SubscriptionKey> _keysIn(Map<String, Object?> json) {
+    final Object? args = json[argsField];
+    final Object? topChannel = json[channelField];
+    final List<SubscriptionKey> keys = <SubscriptionKey>[];
+    for (final Object? entry in args is List ? args : <Object?>[args]) {
+      if (entry is! Map) continue;
+      final Object? channel = entry[channelField];
+      if (channel is! String) continue;
+      keys.add(
+        SubscriptionKey(channel, <String, String?>{
+          for (final MapEntry<Object?, Object?> field in entry.entries)
+            if (field.key != channelField)
+              '${field.key}': field.value?.toString(),
+        }),
+      );
+    }
+    if (keys.isEmpty && topChannel is String) {
+      keys.add(
+        SubscriptionKey(topChannel, <String, String?>{
+          for (final String field in keyFieldsFor(topChannel))
+            field: json[field]?.toString(),
+        }),
+      );
+    }
+    return keys;
   }
 
   Object? _errorIn(Map<String, Object?> json) {

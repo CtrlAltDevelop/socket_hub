@@ -7,6 +7,7 @@ import 'hub_metrics.dart';
 import 'reconnect_policy.dart';
 import 'socket_codec.dart';
 import 'subscription_key.dart';
+import 'throttle.dart';
 import 'transport.dart';
 
 /// Where a hub sends what it wants to say about itself.
@@ -108,7 +109,16 @@ class SocketChannelHub<T> {
     this.fallbackTransports = const <SocketTransportFactory>[],
     this.maxSendsPerWindow,
     this.sendWindow = const Duration(seconds: 1),
+    this.connectTimeout,
+    this.maxKeysPerFrame,
+    this.unsubscribeLinger,
+    this.routeServerErrors = false,
+    this.heartbeatReplyOp = 'pong',
   }) : assert(
+         maxKeysPerFrame == null || maxKeysPerFrame > 0,
+         'maxKeysPerFrame must be positive',
+       ),
+       assert(
          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
          'maxMissedHeartbeats must be positive',
        ),
@@ -162,6 +172,29 @@ class SocketChannelHub<T> {
   /// The window [maxSendsPerWindow] is counted over.
   final Duration sendWindow;
 
+  /// How long a new socket may take to open before the attempt counts as
+  /// failed. Null (the default) waits as long as the transport does.
+  final Duration? connectTimeout;
+
+  /// The most keys passed to one `encodeSubscribe` or `encodeUnsubscribe`
+  /// call; a larger batch is split into several frames, for servers that cap
+  /// the argument list. Null (the default) sends one frame.
+  final int? maxKeysPerFrame;
+
+  /// How long a subscription stays on the wire after its last caller leaves,
+  /// so a caller that returns in time costs no frames. Null (the default)
+  /// unsubscribes at once.
+  final Duration? unsubscribeLinger;
+
+  /// Whether a control frame carrying an error and `SocketControl.keys` puts a
+  /// [SocketServerException] on those streams. Off by default; listeners need
+  /// an `onError` handler once it is on.
+  final bool routeServerErrors;
+
+  /// The control op that answers a heartbeat, used to measure
+  /// [SocketHubMetrics.heartbeatLatency].
+  final String heartbeatReplyOp;
+
   /// Called with every lifecycle event, for logging or metrics export. An
   /// exception it throws is swallowed so a bad hook cannot break the hub.
   final SocketHubEventListener? onEvent;
@@ -203,6 +236,9 @@ class SocketChannelHub<T> {
   // Keys whose wanted/on-wire status may have changed since the last flush, so
   // a flush costs O(changes) rather than O(every live subscription).
   final Set<SubscriptionKey> _dirty = <SubscriptionKey>{};
+  // Unwanted keys kept on the wire until their linger timer fires.
+  final Map<SubscriptionKey, Timer> _lingering = <SubscriptionKey, Timer>{};
+  Duration? _heartbeatSentAt;
 
   final StreamController<SocketConnectionState> _states =
       StreamController<SocketConnectionState>.broadcast();
@@ -263,8 +299,8 @@ class SocketChannelHub<T> {
 
   /// The subscriptions the server has actually been told about.
   ///
-  /// Equal to [activeSubscriptions] while the socket is ready, and empty while
-  /// it is not. Exposed for tests and diagnostics.
+  /// Equal to [activeSubscriptions] while the socket is ready (plus any held by
+  /// [unsubscribeLinger]), and empty while it is not. Exposed for tests and diagnostics.
   Set<SubscriptionKey> get wireSubscriptions =>
       Set<SubscriptionKey>.unmodifiable(_onWire);
 
@@ -312,7 +348,11 @@ class SocketChannelHub<T> {
   ///
   /// Safe to call before [connect]: the subscription is remembered and sent as
   /// soon as a socket is ready.
-  Stream<T> stream(SubscriptionKey key) {
+  ///
+  /// With [throttle], each listener gets at most one payload per that window:
+  /// the first at once, then only the newest of what arrived meanwhile. Errors
+  /// are not delayed.
+  Stream<T> stream(SubscriptionKey key, {Duration? throttle}) {
     _assertUsable();
 
     // Stream.multi rather than the controller's own stream, so each listener
@@ -327,25 +367,49 @@ class SocketChannelHub<T> {
       // Subscribing first and replaying second cannot reorder anything: both
       // happen inside this one synchronous block, and a controller delivers
       // its queue in the order things were added to it.
+      final Throttle<T>? gate = throttle == null
+          ? null
+          : Throttle<T>(throttle, out.add);
+      final void Function(T) deliver = gate == null ? out.add : gate.add;
       final StreamSubscription<T> sub = controller.stream.listen(
-        out.add,
+        deliver,
         onError: out.addError,
-        onDone: out.close,
+        onDone: () {
+          gate?.flush();
+          gate?.cancel();
+          out.close();
+        },
       );
       // containsKey, not a null check on the value: with a nullable T a null
       // payload is a payload, and a new listener should see it like any other.
       if (retainLatest && _hasFreshLatest(key)) {
-        out.add(_latest[key] as T);
+        deliver(_latest[key] as T);
       }
       // Released before the inner cancel is awaited, not after: awaiting first
       // would push the release into a later microtask than the pending flush,
       // and a listener opened and closed in one turn would send both frames
       // instead of neither.
       out.onCancel = () {
+        gate?.cancel();
         _release(key);
         return sub.cancel();
       };
     });
+  }
+
+  /// Unsubscribes and resubscribes [key], for a server that sends a snapshot
+  /// on subscribe. Listeners and the reference count are untouched.
+  ///
+  /// Returns false, sending nothing more, if [key] is not currently on the wire
+  /// for a caller: it is then already due to be sent, or nobody wants it.
+  bool refresh(SubscriptionKey key) {
+    _assertUsable();
+    if (!_refCounts.containsKey(key) || !_onWire.contains(key)) return false;
+    final List<SubscriptionKey> keys = <SubscriptionKey>[key];
+    final Object? off = codec.encodeUnsubscribe(keys);
+    if (off != null && !_sendRaw(off)) return false;
+    final Object? on = codec.encodeSubscribe(keys);
+    return on == null || _sendRaw(on);
   }
 
   /// Holds [key] subscribed with no listener attached.
@@ -386,6 +450,7 @@ class SocketChannelHub<T> {
     final int next = (_refCounts[key] ?? 0) + 1;
     _refCounts[key] = next;
     if (next != 1) return;
+    _lingering.remove(key)?.cancel();
     _dirty.add(key);
     _scheduleFlush();
     if (autoConnect) unawaited(_ensureConnected());
@@ -402,6 +467,15 @@ class SocketChannelHub<T> {
       // cancel brought the count here is still unwinding, and a done event
       // now would race it. Unreferenced, it is collected either way.
       _controllers.remove(key);
+      final Duration? linger = unsubscribeLinger;
+      // A key never sent has nothing to linger over.
+      if (linger != null && _onWire.contains(key)) {
+        _lingering[key] = Timer(linger, () {
+          _lingering.remove(key);
+          _dirty.add(key);
+          _scheduleFlush();
+        });
+      }
       _dirty.add(key);
       _scheduleFlush();
     } else {
@@ -436,20 +510,29 @@ class SocketChannelHub<T> {
       final bool wanted = _refCounts.containsKey(key);
       final bool onWire = _onWire.contains(key);
       if (wanted && !onWire) toSubscribe.add(key);
-      if (!wanted && onWire) toUnsubscribe.add(key);
+      if (!wanted && onWire && !_lingering.containsKey(key)) {
+        toUnsubscribe.add(key);
+      }
     }
     _dirty.clear();
 
-    if (toSubscribe.isNotEmpty) {
-      final Object? frame = codec.encodeSubscribe(toSubscribe);
-      if (frame == null || _sendRaw(frame)) _onWire.addAll(toSubscribe);
+    for (final List<SubscriptionKey> batch in _batches(toSubscribe)) {
+      final Object? frame = codec.encodeSubscribe(batch);
+      if (frame == null || _sendRaw(frame)) _onWire.addAll(batch);
     }
-    if (toUnsubscribe.isNotEmpty) {
-      final Object? frame = codec.encodeUnsubscribe(toUnsubscribe);
+    for (final List<SubscriptionKey> batch in _batches(toUnsubscribe)) {
+      final Object? frame = codec.encodeUnsubscribe(batch);
       if (frame != null) _sendRaw(frame);
       // Dropped from the wire set either way: if the frame could not be sent
       // the socket is gone, and the next one starts with nothing subscribed.
-      _onWire.removeAll(toUnsubscribe);
+      _onWire.removeAll(batch);
+    }
+  }
+
+  Iterable<List<SubscriptionKey>> _batches(List<SubscriptionKey> keys) sync* {
+    final int size = maxKeysPerFrame ?? keys.length;
+    for (int start = 0; start < keys.length; start += size) {
+      yield keys.sublist(start, min(start + size, keys.length));
     }
   }
 
@@ -545,6 +628,8 @@ class SocketChannelHub<T> {
     _drainTimer = null;
     _cancelReconnect();
     await _teardownSocket();
+    // A listener cancelled during the close above may have started a timer.
+    _cancelLingering();
     _setState(SocketConnectionState.closed);
     await _closeStreams();
   }
@@ -597,7 +682,8 @@ class SocketChannelHub<T> {
     _onWire.clear();
 
     try {
-      await transport.ready;
+      final Duration? limit = connectTimeout;
+      await (limit == null ? transport.ready : transport.ready.timeout(limit));
       if (_isStale(transport)) return;
 
       _socketSub = transport.incoming.listen(
@@ -615,6 +701,12 @@ class SocketChannelHub<T> {
       if (_isStale(transport)) return;
     } on Object catch (error, stackTrace) {
       if (_isStale(transport)) return;
+      if (error is TimeoutException) {
+        // Closing a socket that is still opening can take as long as the open
+        // itself, so the retry does not wait for it.
+        _transport = null;
+        unawaited(transport.close());
+      }
       await _failConnection(error, stackTrace);
       return;
     }
@@ -705,11 +797,20 @@ class SocketChannelHub<T> {
     _idleTimer = null;
     final StreamSubscription<dynamic>? sub = _socketSub;
     _socketSub = null;
+    _heartbeatSentAt = null;
+    _cancelLingering();
     final SocketTransport? transport = _transport;
     _transport = null;
     _onWire.clear();
     await sub?.cancel();
     await transport?.close();
+  }
+
+  void _cancelLingering() {
+    for (final Timer timer in _lingering.values) {
+      timer.cancel();
+    }
+    _lingering.clear();
   }
 
   void _cancelReconnect() {
@@ -742,7 +843,12 @@ class SocketChannelHub<T> {
         return;
       }
       final Object? frame = codec.encodeHeartbeat();
-      if (frame != null && _sendRaw(frame)) _missedHeartbeats++;
+      if (frame != null && _sendRaw(frame)) {
+        _missedHeartbeats++;
+        // Kept from the oldest unanswered one, so a late reply is not
+        // credited to a newer heartbeat.
+        _heartbeatSentAt ??= _clock.elapsed;
+      }
     });
   }
 
@@ -960,6 +1066,8 @@ class SocketChannelHub<T> {
             decoded.op,
             error: decoded.error,
             frame: decoded.frame,
+            keys: decoded.keys,
+            reply: decoded.reply,
           ),
         );
       case SocketIgnored<T>():
@@ -987,6 +1095,22 @@ class SocketChannelHub<T> {
     if (control.isError && log != null) {
       _report('Server reported a "${control.op}" error: ${control.error}');
     }
+    final Object? reply = control.reply;
+    if (reply != null) _sendRaw(reply);
+    final Duration? sentAt = _heartbeatSentAt;
+    if (sentAt != null && control.op == heartbeatReplyOp) {
+      _heartbeatSentAt = null;
+      _metrics = _metrics.copyWith(heartbeatLatency: _clock.elapsed - sentAt);
+    }
+    final Object? error = control.error;
+    if (routeServerErrors && error != null) {
+      for (final SubscriptionKey key in control.keys) {
+        final StreamController<T>? controller = _controllers[key];
+        if (controller != null && controller.hasListener) {
+          controller.addError(SocketServerException(control.op, error, key));
+        }
+      }
+    }
     _handshakeBuffer?.add(control);
     if (!_controls.isClosed) _controls.add(control);
   }
@@ -999,8 +1123,18 @@ class SocketChannelHub<T> {
   void _onSocketDone() {
     if (_disposed || _transport == null) return;
     _report('The far end closed the socket.');
+    final SocketTransport? transport = _transport;
+    final SocketCloseDetails? details = transport is SocketCloseDetails
+        ? transport as SocketCloseDetails
+        : null;
     unawaited(
-      _failConnection(const SocketClosedException(), StackTrace.current),
+      _failConnection(
+        SocketClosedException(
+          code: details?.closeCode,
+          reason: details?.closeReason,
+        ),
+        StackTrace.current,
+      ),
     );
   }
 
@@ -1017,10 +1151,19 @@ class SocketChannelHub<T> {
 /// The error a hub reports when the far end closed the socket without one.
 class SocketClosedException implements Exception {
   /// Creates the exception.
-  const SocketClosedException();
+  const SocketClosedException({this.code, this.reason});
+
+  /// The WebSocket close code, when the transport reported one.
+  final int? code;
+
+  /// The close reason the far end gave, when the transport reported one.
+  final String? reason;
 
   @override
-  String toString() => 'SocketClosedException: the socket was closed remotely';
+  String toString() =>
+      'SocketClosedException: the socket was closed remotely'
+      '${code == null ? '' : ' (code $code)'}'
+      '${reason == null || reason!.isEmpty ? '' : ': $reason'}';
 }
 
 class _Handshake<T> implements SocketHandshake {
