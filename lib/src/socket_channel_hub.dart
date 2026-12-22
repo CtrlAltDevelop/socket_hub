@@ -214,6 +214,8 @@ class SocketChannelHub<T> {
   final Queue<Duration> _sendTimes = Queue<Duration>();
   Timer? _drainTimer;
   SocketHubMetrics _metrics = const SocketHubMetrics();
+  // Counted apart from _metrics so a frame does not cost a snapshot.
+  int _framesReceived = 0;
   int _missedHeartbeats = 0;
   bool _hasConnectedBefore = false;
   SocketTransport? _transport;
@@ -280,7 +282,8 @@ class SocketChannelHub<T> {
   bool hasLatest(SubscriptionKey key) => _latest.containsKey(key);
 
   /// A snapshot of the hub's counters.
-  SocketHubMetrics get metrics => _metrics;
+  SocketHubMetrics get metrics =>
+      _metrics.copyWith(framesReceived: _framesReceived);
 
   /// How many frames [send] is holding for the next connection.
   int get queuedFrameCount => _outbox.length;
@@ -934,7 +937,7 @@ class SocketChannelHub<T> {
   void _onFrame(dynamic raw) {
     _sinceLastFrame.reset();
     _missedHeartbeats = 0;
-    _metrics = _metrics.copyWith(framesReceived: _metrics.framesReceived + 1);
+    _framesReceived++;
 
     final SocketDecoded<T> decoded;
     try {
@@ -960,7 +963,8 @@ class SocketChannelHub<T> {
           ),
         );
       case SocketIgnored<T>():
-        _report('Dropped a frame: ${decoded.reason}');
+        // Checked here so the string is only built when someone reads it.
+        if (log != null) _report('Dropped a frame: ${decoded.reason}');
     }
   }
 
@@ -980,7 +984,7 @@ class SocketChannelHub<T> {
   }
 
   void _onControl(SocketControl<Object?> control) {
-    if (control.isError) {
+    if (control.isError && log != null) {
       _report('Server reported a "${control.op}" error: ${control.error}');
     }
     _handshakeBuffer?.add(control);
