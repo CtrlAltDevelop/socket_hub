@@ -46,15 +46,15 @@ class GzipTransport implements SocketTransport, SocketCloseDetails {
 
   @override
   int? get closeCode => switch (inner) {
-    final SocketCloseDetails details => details.closeCode,
-    _ => null,
-  };
+        final SocketCloseDetails details => details.closeCode,
+        _ => null,
+      };
 
   @override
   String? get closeReason => switch (inner) {
-    final SocketCloseDetails details => details.closeReason,
-    _ => null,
-  };
+        final SocketCloseDetails details => details.closeReason,
+        _ => null,
+      };
 
   dynamic _inflate(dynamic frame) {
     if (frame is! List<int> ||

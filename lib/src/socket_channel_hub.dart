@@ -18,8 +18,8 @@ import 'transport.dart';
 /// log: (message, {error, stackTrace}) =>
 ///     logger.d(message, error: error, stackTrace: stackTrace),
 /// ```
-typedef SocketLogger =
-    void Function(String message, {Object? error, StackTrace? stackTrace});
+typedef SocketLogger = void Function(String message,
+    {Object? error, StackTrace? stackTrace});
 
 /// A live subscription held open without a listener.
 ///
@@ -114,20 +114,20 @@ class SocketChannelHub<T> {
     this.unsubscribeLinger,
     this.routeServerErrors = false,
     this.heartbeatReplyOp = 'pong',
-  }) : assert(
-         maxKeysPerFrame == null || maxKeysPerFrame > 0,
-         'maxKeysPerFrame must be positive',
-       ),
-       assert(
-         maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
-         'maxMissedHeartbeats must be positive',
-       ),
-       assert(
-         maxSendsPerWindow == null || maxSendsPerWindow > 0,
-         'maxSendsPerWindow must be positive',
-       ),
-       assert(maxQueuedFrames > 0, 'maxQueuedFrames must be positive'),
-       _factories = <SocketTransportFactory>[transport, ...fallbackTransports];
+  })  : assert(
+          maxKeysPerFrame == null || maxKeysPerFrame > 0,
+          'maxKeysPerFrame must be positive',
+        ),
+        assert(
+          maxMissedHeartbeats == null || maxMissedHeartbeats > 0,
+          'maxMissedHeartbeats must be positive',
+        ),
+        assert(
+          maxSendsPerWindow == null || maxSendsPerWindow > 0,
+          'maxSendsPerWindow must be positive',
+        ),
+        assert(maxQueuedFrames > 0, 'maxQueuedFrames must be positive'),
+        _factories = <SocketTransportFactory>[transport, ...fallbackTransports];
 
   final List<SocketTransportFactory> _factories;
   int _endpointIndex = 0;
@@ -367,9 +367,8 @@ class SocketChannelHub<T> {
       // Subscribing first and replaying second cannot reorder anything: both
       // happen inside this one synchronous block, and a controller delivers
       // its queue in the order things were added to it.
-      final Throttle<T>? gate = throttle == null
-          ? null
-          : Throttle<T>(throttle, out.add);
+      final Throttle<T>? gate =
+          throttle == null ? null : Throttle<T>(throttle, out.add);
       final void Function(T) deliver = gate == null ? out.add : gate.add;
       final StreamSubscription<T> sub = controller.stream.listen(
         deliver,
@@ -501,9 +500,8 @@ class SocketChannelHub<T> {
   void _reconcile({bool full = false}) {
     if (_disposed || !_state.isReady) return;
 
-    final Iterable<SubscriptionKey> candidates = full
-        ? <SubscriptionKey>{..._refCounts.keys, ..._onWire}
-        : _dirty;
+    final Iterable<SubscriptionKey> candidates =
+        full ? <SubscriptionKey>{..._refCounts.keys, ..._onWire} : _dirty;
     final List<SubscriptionKey> toSubscribe = <SubscriptionKey>[];
     final List<SubscriptionKey> toUnsubscribe = <SubscriptionKey>[];
     for (final SubscriptionKey key in candidates) {
@@ -1160,8 +1158,7 @@ class SocketClosedException implements Exception {
   final String? reason;
 
   @override
-  String toString() =>
-      'SocketClosedException: the socket was closed remotely'
+  String toString() => 'SocketClosedException: the socket was closed remotely'
       '${code == null ? '' : ' (code $code)'}'
       '${reason == null || reason!.isEmpty ? '' : ': $reason'}';
 }

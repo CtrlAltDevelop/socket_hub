@@ -12,11 +12,12 @@ typedef Hub = SocketChannelHub<Object?>;
 JsonSocketCodec<Object?> codec({
   Map<String, Object?>? Function(Map<String, Object?>)? pingReply,
   Map<String, Object?>? heartbeat,
-}) => JsonSocketCodec<Object?>(
-  parsers: <String, JsonPayloadParser<Object?>>{'ticker': (Object? d) => d},
-  pingReply: pingReply,
-  heartbeatFrame: heartbeat,
-);
+}) =>
+    JsonSocketCodec<Object?>(
+      parsers: <String, JsonPayloadParser<Object?>>{'ticker': (Object? d) => d},
+      pingReply: pingReply,
+      heartbeatFrame: heartbeat,
+    );
 
 SubscriptionKey ticker(String symbol) =>
     SubscriptionKey('ticker', <String, String>{'symbol': symbol});
@@ -27,9 +28,9 @@ Future<void> wait([int ms = 5]) =>
     Future<void>.delayed(Duration(milliseconds: ms));
 
 List<String> ops(FakeTransport transport) => <String>[
-  for (final Object frame in transport.sent)
-    (jsonDecode(frame as String) as Map<String, Object?>)['op']! as String,
-];
+      for (final Object frame in transport.sent)
+        (jsonDecode(frame as String) as Map<String, Object?>)['op']! as String,
+    ];
 
 /// A socket that never opens and never finishes closing.
 class StuckTransport implements SocketTransport {
@@ -245,9 +246,8 @@ void main() {
     await transport.closeByPeer(code: 4001, reason: 'token expired');
     await wait();
 
-    final SocketClosedException closed = errors
-        .whereType<SocketClosedException>()
-        .first;
+    final SocketClosedException closed =
+        errors.whereType<SocketClosedException>().first;
     expect(closed.code, 4001);
     expect(closed.reason, 'token expired');
     expect('$closed', contains('(code 4001): token expired'));

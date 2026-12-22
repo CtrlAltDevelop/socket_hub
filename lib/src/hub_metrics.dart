@@ -52,17 +52,18 @@ class SocketHubMetrics {
     int? framesQueued,
     int? framesDropped,
     Duration? heartbeatLatency,
-  }) => SocketHubMetrics(
-    connects: connects ?? this.connects,
-    reconnects: reconnects ?? this.reconnects,
-    failures: failures ?? this.failures,
-    deadConnections: deadConnections ?? this.deadConnections,
-    framesSent: framesSent ?? this.framesSent,
-    framesReceived: framesReceived ?? this.framesReceived,
-    framesQueued: framesQueued ?? this.framesQueued,
-    framesDropped: framesDropped ?? this.framesDropped,
-    heartbeatLatency: heartbeatLatency ?? this.heartbeatLatency,
-  );
+  }) =>
+      SocketHubMetrics(
+        connects: connects ?? this.connects,
+        reconnects: reconnects ?? this.reconnects,
+        failures: failures ?? this.failures,
+        deadConnections: deadConnections ?? this.deadConnections,
+        framesSent: framesSent ?? this.framesSent,
+        framesReceived: framesReceived ?? this.framesReceived,
+        framesQueued: framesQueued ?? this.framesQueued,
+        framesDropped: framesDropped ?? this.framesDropped,
+        heartbeatLatency: heartbeatLatency ?? this.heartbeatLatency,
+      );
 
   @override
   String toString() =>
@@ -114,8 +115,7 @@ class SocketHubEvent {
   final Object? error;
 
   @override
-  String toString() =>
-      'SocketHubEvent($type, attempt: $attempt, '
+  String toString() => 'SocketHubEvent($type, attempt: $attempt, '
       'delay: $delay, error: $error)';
 }
 
