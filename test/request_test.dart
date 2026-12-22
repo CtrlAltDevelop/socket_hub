@@ -5,8 +5,8 @@ import 'package:socket_hub/socket_hub_testing.dart';
 import 'package:test/test.dart';
 
 JsonSocketCodec<Object?> codec() => JsonSocketCodec<Object?>(
-  parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
-);
+      parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
+    );
 
 bool idIs(SocketControl<Object?> c, String id) =>
     (c.frame as Map<String, Object?>)['id'] == id;

@@ -1,15 +1,22 @@
 # socket_hub
 
-**▶ [Live demo](https://ctrlaltdevelop.github.io/socket_hub/)** — toggle symbols, drop the socket and watch every
+<p align="center">
+  <a href="https://ctrlaltdev.me/socket_hub/">
+    <img src="https://img.shields.io/badge/%E2%96%B6_LIVE_DEMO-Try_it_in_your_browser-0175C2?style=for-the-badge&logo=dart&logoColor=white&labelColor=0F172A" alt="Live demo: try it in your browser" height="44">
+  </a>
+</p>
+
+Toggle symbols, drop the socket and watch every
 subscription resume.
 
 [![pub package](https://img.shields.io/pub/v/socket_hub.svg)](https://pub.dev/packages/socket_hub)
 [![pub points](https://img.shields.io/pub/points/socket_hub)](https://pub.dev/packages/socket_hub/score)
-[![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml)
+[![pub likes](https://img.shields.io/pub/likes/socket_hub)](https://pub.dev/packages/socket_hub/score)
+[![CI](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CtrlAltDevelop/socket_hub/actions/workflows/ci.yml?query=branch%3Amain)
 [![license: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/CtrlAltDevelop/socket_hub/blob/main/LICENSE)
-[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdevelop.github.io/socket_hub/)
-[![Dart](https://img.shields.io/badge/Dart-%5E3.12-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/socket_hub)](https://github.com/CtrlAltDevelop/socket_hub/commits)
+[![live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ctrlaltdev.me/socket_hub/)
+[![Dart](https://img.shields.io/badge/Dart-%5E3.4-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![last commit](https://img.shields.io/github/last-commit/CtrlAltDevelop/socket_hub/main)](https://github.com/CtrlAltDevelop/socket_hub/commits/main)
 
 One WebSocket, many channels. A hub owns the connection and hands out **a
 stream per subscription** — listening subscribes, cancelling unsubscribes, and
@@ -66,11 +73,9 @@ dependencies:
   socket_hub: ">=1.4.0 <2.0.0"
 ```
 
-Requires Dart 3.12.0 or newer — Flutter 3.44.0 or newer, if you are on
-Flutter. The code needs nothing newer than Dart 3.0 — the
-floor is the one every package here is gated on. There is no `flutter`
-constraint in `pubspec.yaml`, so the package still resolves in server and CLI
-projects with no Flutter SDK installed.
+Requires Dart 3.4.0 or newer (Flutter 3.22.0 or newer, if you are on
+Flutter). There is no `flutter` constraint in `pubspec.yaml`, so the package
+still resolves in server and CLI projects with no Flutter SDK installed.
 
 ## Subscriptions
 
@@ -424,6 +429,36 @@ await hub.connect();
 `dispose()` is the other one: it closes the streams too, and the hub cannot be
 reused.
 
+### Connection limits and server quirks
+
+- `connectTimeout` fails an attempt whose socket does not open in time.
+- `maxKeysPerFrame` splits large batches for servers that cap `args`.
+- `unsubscribeLinger` keeps a subscription on the wire for a while after its
+  last caller leaves, so switching back costs no frames.
+- `hub.refresh(key)` unsubscribes and resubscribes a live key, for a new
+  snapshot.
+- `hub.stream(key, throttle: const Duration(milliseconds: 250))` delivers at
+  most one payload per window to that listener, always the newest.
+- `routeServerErrors: true` puts a `SocketServerException` on the stream of
+  the key a server error names (`SocketControl.keys`). Listen with `onError`.
+- `JsonSocketCodec(pingReply: (f) => f['op'] == 'ping' ? {'op': 'pong'} : null)`
+  answers server pings. A custom codec sets `SocketControl.reply`.
+- `metrics.heartbeatLatency` is the time to the reply whose op is
+  `heartbeatReplyOp` (default `pong`).
+- `SocketClosedException` carries `code` and `reason` when the transport
+  implements `SocketCloseDetails`, as `WebSocketTransport` does.
+
+For servers that gzip each message, on `dart:io` platforms (not the web):
+
+```dart
+import 'package:socket_hub/socket_hub_gzip.dart';
+
+transport: () => GzipTransport(
+  WebSocketTransport.connect(url),
+  maxDecodedBytes: 4 * 1024 * 1024,
+),
+```
+
 ## The hub
 
 | Parameter | Default | Meaning |
@@ -436,6 +471,11 @@ reused.
 | `beforeConnect` | null | Async hook awaited before every connection attempt |
 | `fallbackTransports` | `[]` | Extra endpoints tried in rotation after failed attempts |
 | `maxSendsPerWindow` / `sendWindow` | null / 1s | Cap on `send()` frames per window; excess is deferred |
+| `connectTimeout` | null | How long a socket may take to open |
+| `maxKeysPerFrame` | null | Split subscribe and unsubscribe batches past this size |
+| `unsubscribeLinger` | null | Delay before unsubscribing a key nobody wants |
+| `routeServerErrors` | `false` | Deliver server errors to the named key's stream |
+| `heartbeatReplyOp` | `pong` | The control op that answers a heartbeat |
 | `autoConnect` | `true` | Whether the first subscription opens the socket on its own |
 | `heartbeatInterval` | null | How often to send the codec's heartbeat |
 | `idleTimeout` | null | How long a silent socket may stay open |
@@ -444,6 +484,7 @@ reused.
 
 | Member | What it does |
 | --- | --- |
+| `refresh(key)` | Resubscribes a live key for a new snapshot |
 | `stream(key)` | The payloads for `key`. Listening subscribes, cancelling unsubscribes |
 | `subscribe(key)` / `subscribeAll(keys)` | A lease holding subscriptions open with no listener |
 | `connect()` / `disconnect()` / `dispose()` | Lifecycle. `connect` does not throw on a failed attempt |
@@ -512,7 +553,7 @@ dart run example/socket_hub_example.dart
 ```
 
 A Flutter web demo — toggle symbols, drop the socket, watch it resume — is
-live at <https://ctrlaltdevelop.github.io/socket_hub/>, source in
+live at <https://ctrlaltdev.me/socket_hub/>, source in
 [`example/demo`](example/demo). Run it locally with
 `cd example/demo && flutter run -d chrome`.
 

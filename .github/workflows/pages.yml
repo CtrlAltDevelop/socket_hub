@@ -1,4 +1,4 @@
-# Publishes the example app to https://ctrlaltdevelop.github.io/socket_hub/
+# Publishes the example app to https://ctrlaltdev.me/socket_hub/
 # when a pull request is merged into main.
 # Repo Settings → Pages → Source must be "GitHub Actions".
 

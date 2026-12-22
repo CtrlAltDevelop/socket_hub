@@ -25,6 +25,16 @@ abstract interface class SocketTransport {
   Future<void> close();
 }
 
+/// Optional for a [SocketTransport] that can say why the socket closed. The
+/// hub copies both onto the [SocketClosedException] it reports.
+abstract interface class SocketCloseDetails {
+  /// The WebSocket close code, or null when there was none.
+  int? get closeCode;
+
+  /// The close reason the far end gave, or null when there was none.
+  String? get closeReason;
+}
+
 /// Opens a new transport. Called once per connection attempt, so each
 /// reconnect gets a fresh socket rather than a reused one.
 typedef SocketTransportFactory = SocketTransport Function();
@@ -62,7 +72,7 @@ String? insecureWebSocketWarning(Uri url) {
 ///   codec: myCodec,
 /// );
 /// ```
-class WebSocketTransport implements SocketTransport {
+class WebSocketTransport implements SocketTransport, SocketCloseDetails {
   /// Wraps an already-created [channel].
   ///
   /// [maxIncomingBytes] rejects an inbound frame larger than that many bytes
@@ -110,6 +120,12 @@ class WebSocketTransport implements SocketTransport {
   /// Rejects an inbound frame larger than this many bytes, or null to accept
   /// any size. See the constructor.
   final int? maxIncomingBytes;
+
+  @override
+  int? get closeCode => channel.closeCode;
+
+  @override
+  String? get closeReason => channel.closeReason;
 
   @override
   Stream<dynamic> get incoming {

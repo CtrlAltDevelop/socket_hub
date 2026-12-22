@@ -24,7 +24,7 @@ import '../transport.dart';
 ///
 /// A hub that reconnects calls its transport factory again, so return a new
 /// `FakeTransport` per call — or the same one, to assert it is not reused.
-class FakeTransport implements SocketTransport {
+class FakeTransport implements SocketTransport, SocketCloseDetails {
   /// Creates a fake transport.
   ///
   /// With [autoReady] false, [ready] stays pending until [completeReady] or
@@ -57,6 +57,12 @@ class FakeTransport implements SocketTransport {
     sent.clear();
     return taken;
   }
+
+  @override
+  int? closeCode;
+
+  @override
+  String? closeReason;
 
   @override
   Stream<dynamic> get incoming => _incoming.stream;
@@ -103,12 +109,15 @@ class FakeTransport implements SocketTransport {
     _incoming.addError(error, stackTrace ?? StackTrace.current);
   }
 
-  /// Closes the socket from the far end, without an error.
+  /// Closes the socket from the far end, without an error, optionally giving
+  /// a close [code] and [reason].
   ///
   /// Leaves the transport closed, so a frame sent afterwards throws the way a
   /// real hung-up socket would.
-  Future<void> closeByPeer() async {
+  Future<void> closeByPeer({int? code, String? reason}) async {
     if (_incoming.isClosed) return;
+    closeCode = code;
+    closeReason = reason;
     _closed = true;
     unawaited(_incoming.close());
   }

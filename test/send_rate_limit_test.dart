@@ -3,8 +3,8 @@ import 'package:socket_hub/socket_hub_testing.dart';
 import 'package:test/test.dart';
 
 JsonSocketCodec<Object?> codec() => JsonSocketCodec<Object?>(
-  parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
-);
+      parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
+    );
 
 void main() {
   test('sends past the limit are deferred, in order, then released', () async {

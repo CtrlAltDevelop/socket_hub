@@ -3,8 +3,8 @@ import 'package:socket_hub/socket_hub_testing.dart';
 import 'package:test/test.dart';
 
 JsonSocketCodec<Object?> codec() => JsonSocketCodec<Object?>(
-  parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
-);
+      parsers: <String, JsonPayloadParser<Object?>>{'t': (Object? d) => d},
+    );
 
 const ReconnectPolicy fast = ReconnectPolicy(
   initialDelay: Duration(milliseconds: 5),
@@ -16,11 +16,11 @@ void main() {
   test('a refused endpoint fails over to the next one', () async {
     final List<String> opened = <String>[];
     SocketTransportFactory endpoint(String name, {bool refuse = false}) => () {
-      opened.add(name);
-      final t = FakeTransport(autoReady: !refuse);
-      if (refuse) t.failReady(StateError('refused'));
-      return t;
-    };
+          opened.add(name);
+          final t = FakeTransport(autoReady: !refuse);
+          if (refuse) t.failReady(StateError('refused'));
+          return t;
+        };
 
     final hub = SocketChannelHub<Object?>(
       transport: endpoint('a', refuse: true),
@@ -42,11 +42,11 @@ void main() {
     final List<String> opened = <String>[];
     final List<FakeTransport> made = <FakeTransport>[];
     SocketTransportFactory endpoint(String name) => () {
-      opened.add(name);
-      final t = FakeTransport();
-      made.add(t);
-      return t;
-    };
+          opened.add(name);
+          final t = FakeTransport();
+          made.add(t);
+          return t;
+        };
 
     final hub = SocketChannelHub<Object?>(
       transport: endpoint('a'),
@@ -67,10 +67,10 @@ void main() {
   test('endpoints are tried in rotation when all keep failing', () async {
     final List<String> opened = <String>[];
     SocketTransportFactory dead(String name) => () {
-      opened.add(name);
-      final t = FakeTransport(autoReady: false)..failReady(StateError('x'));
-      return t;
-    };
+          opened.add(name);
+          final t = FakeTransport(autoReady: false)..failReady(StateError('x'));
+          return t;
+        };
     final hub = SocketChannelHub<Object?>(
       transport: dead('a'),
       fallbackTransports: <SocketTransportFactory>[dead('b')],

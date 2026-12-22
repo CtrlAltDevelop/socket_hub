@@ -29,7 +29,7 @@ final class SocketPayload<T> extends SocketDecoded<T> {
 
   /// Routes [value] to a single key.
   SocketPayload.single(this.value, SubscriptionKey key)
-    : keys = <SubscriptionKey>[key];
+      : keys = <SubscriptionKey>[key];
 
   /// The decoded payload, as the host's own type.
   final T value;
@@ -45,7 +45,13 @@ final class SocketPayload<T> extends SocketDecoded<T> {
 /// `SocketChannelHub.controlFrames` for protocol-level trouble.
 final class SocketControl<T> extends SocketDecoded<T> {
   /// Creates a control frame result.
-  const SocketControl(this.op, {this.error, this.frame});
+  const SocketControl(
+    this.op, {
+    this.error,
+    this.frame,
+    this.keys = const <SubscriptionKey>[],
+    this.reply,
+  });
 
   /// The operation this frame is about — `'login'`, `'subscribe'`, `'pong'`.
   final String op;
@@ -56,12 +62,40 @@ final class SocketControl<T> extends SocketDecoded<T> {
   /// The raw decoded frame, for a host that needs more than [op] and [error].
   final Object? frame;
 
+  /// The subscriptions this frame is about, when it names any. With
+  /// `SocketChannelHub.routeServerErrors` on, an [error] is delivered to these
+  /// streams.
+  final List<SubscriptionKey> keys;
+
+  /// A frame the hub sends back straight away, or null — how a codec answers
+  /// a server ping.
+  final Object? reply;
+
   /// Whether the server reported a failure.
   bool get isError => error != null;
 
   @override
   String toString() =>
       'SocketControl($op${error == null ? '' : ', error: $error'})';
+}
+
+/// The error a subscription stream receives when the server rejects something
+/// about it. See `SocketChannelHub.routeServerErrors`.
+class SocketServerException implements Exception {
+  /// Creates the exception.
+  const SocketServerException(this.op, this.error, this.key);
+
+  /// The operation that failed.
+  final String op;
+
+  /// What the server reported.
+  final Object error;
+
+  /// The subscription it was about.
+  final SubscriptionKey key;
+
+  @override
+  String toString() => 'SocketServerException: "$op" on $key: $error';
 }
 
 /// A frame the codec could not place. Counted and logged, then dropped.

@@ -10,6 +10,7 @@ class SocketHubMetrics {
     this.framesReceived = 0,
     this.framesQueued = 0,
     this.framesDropped = 0,
+    this.heartbeatLatency,
   });
 
   /// Sockets that completed their handshake.
@@ -36,6 +37,10 @@ class SocketHubMetrics {
   /// Queued frames discarded because the queue was full.
   final int framesDropped;
 
+  /// How long the server took to answer the latest answered heartbeat, or
+  /// null before the first answer. See `SocketChannelHub.heartbeatReplyOp`.
+  final Duration? heartbeatLatency;
+
   /// A copy with the given counters replaced.
   SocketHubMetrics copyWith({
     int? connects,
@@ -46,23 +51,26 @@ class SocketHubMetrics {
     int? framesReceived,
     int? framesQueued,
     int? framesDropped,
-  }) => SocketHubMetrics(
-    connects: connects ?? this.connects,
-    reconnects: reconnects ?? this.reconnects,
-    failures: failures ?? this.failures,
-    deadConnections: deadConnections ?? this.deadConnections,
-    framesSent: framesSent ?? this.framesSent,
-    framesReceived: framesReceived ?? this.framesReceived,
-    framesQueued: framesQueued ?? this.framesQueued,
-    framesDropped: framesDropped ?? this.framesDropped,
-  );
+    Duration? heartbeatLatency,
+  }) =>
+      SocketHubMetrics(
+        connects: connects ?? this.connects,
+        reconnects: reconnects ?? this.reconnects,
+        failures: failures ?? this.failures,
+        deadConnections: deadConnections ?? this.deadConnections,
+        framesSent: framesSent ?? this.framesSent,
+        framesReceived: framesReceived ?? this.framesReceived,
+        framesQueued: framesQueued ?? this.framesQueued,
+        framesDropped: framesDropped ?? this.framesDropped,
+        heartbeatLatency: heartbeatLatency ?? this.heartbeatLatency,
+      );
 
   @override
   String toString() =>
       'SocketHubMetrics(connects: $connects, reconnects: $reconnects, '
       'failures: $failures, dead: $deadConnections, sent: $framesSent, '
       'received: $framesReceived, queued: $framesQueued, '
-      'dropped: $framesDropped)';
+      'dropped: $framesDropped, latency: $heartbeatLatency)';
 }
 
 /// What a [SocketHubEvent] reports.
@@ -107,8 +115,7 @@ class SocketHubEvent {
   final Object? error;
 
   @override
-  String toString() =>
-      'SocketHubEvent($type, attempt: $attempt, '
+  String toString() => 'SocketHubEvent($type, attempt: $attempt, '
       'delay: $delay, error: $error)';
 }
 

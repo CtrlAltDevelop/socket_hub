@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.6.0
+
+- Lowered the SDK floor to Dart 3.4.0.
+
+New, all optional:
+
+- `connectTimeout`, `maxKeysPerFrame` and `unsubscribeLinger` on the hub.
+- `stream(key, throttle:)` delivers only the newest payload per window.
+- `refresh(key)` resubscribes a live key for a new snapshot.
+- `routeServerErrors` with `SocketControl.keys` and `SocketServerException`;
+  `JsonSocketCodec` fills the keys from error frames.
+- `SocketHubMetrics.heartbeatLatency` and `heartbeatReplyOp`.
+- `SocketControl.reply` and `JsonSocketCodec.pingReply` answer server pings.
+- `GzipTransport` in `package:socket_hub/socket_hub_gzip.dart` (`dart:io`).
+- `SocketClosedException.code` / `reason`, via `SocketCloseDetails`.
+
+Fixes:
+
+- A manual `connect()` that failed during backoff no longer stalls the hub.
+- `disconnect()` during a failure teardown no longer schedules a reconnect.
+- `connect()` after `disconnect()` of an in-flight attempt now connects, and
+  the abandoned attempt opens no socket.
+- A transport factory that throws now goes through the reconnect policy.
+
+Behaviour changes:
+
+- Frames flushed from the `queueOutgoing` queue now respect
+  `maxSendsPerWindow`; the excess is deferred.
+- `disconnect()` reports `idle` as soon as it is called, without waiting for
+  the socket to finish closing.
+
+Performance:
+
+- No metrics snapshot is allocated per inbound frame, and log strings are not
+  built without a logger.
+
 ## 1.5.0
 
 - `maxMissedHeartbeats` reconnects after that many unanswered heartbeats.
