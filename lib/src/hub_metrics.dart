@@ -11,6 +11,7 @@ class SocketHubMetrics {
     this.framesQueued = 0,
     this.framesDropped = 0,
     this.heartbeatLatency,
+    this.framesIgnored = 0,
   });
 
   /// Sockets that completed their handshake.
@@ -37,6 +38,9 @@ class SocketHubMetrics {
   /// Queued frames discarded because the queue was full.
   final int framesDropped;
 
+  /// Inbound frames the codec ignored or threw on.
+  final int framesIgnored;
+
   /// How long the server took to answer the latest answered heartbeat, or
   /// null before the first answer. See `SocketChannelHub.heartbeatReplyOp`.
   final Duration? heartbeatLatency;
@@ -52,6 +56,7 @@ class SocketHubMetrics {
     int? framesQueued,
     int? framesDropped,
     Duration? heartbeatLatency,
+    int? framesIgnored,
   }) =>
       SocketHubMetrics(
         connects: connects ?? this.connects,
@@ -63,6 +68,7 @@ class SocketHubMetrics {
         framesQueued: framesQueued ?? this.framesQueued,
         framesDropped: framesDropped ?? this.framesDropped,
         heartbeatLatency: heartbeatLatency ?? this.heartbeatLatency,
+        framesIgnored: framesIgnored ?? this.framesIgnored,
       );
 
   @override
@@ -70,8 +76,24 @@ class SocketHubMetrics {
       'SocketHubMetrics(connects: $connects, reconnects: $reconnects, '
       'failures: $failures, dead: $deadConnections, sent: $framesSent, '
       'received: $framesReceived, queued: $framesQueued, '
-      'dropped: $framesDropped, latency: $heartbeatLatency)';
+      'dropped: $framesDropped, ignored: $framesIgnored, '
+      'latency: $heartbeatLatency)';
 }
+
+/// Which way a frame passed; see `SocketChannelHub.frameTap`.
+enum SocketFrameDirection {
+  /// Received from the server.
+  inbound,
+
+  /// Sent by the hub.
+  outbound,
+}
+
+/// Receives each raw frame. See `SocketChannelHub.frameTap`.
+typedef SocketFrameTap = void Function(
+  SocketFrameDirection direction,
+  Object? frame,
+);
 
 /// What a [SocketHubEvent] reports.
 enum SocketHubEventType {
