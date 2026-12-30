@@ -51,7 +51,13 @@ class MockSocketServer {
     this.errorField = 'error',
     this.subscribeOp = 'subscribe',
     this.unsubscribeOp = 'unsubscribe',
+    this.rejectWhen,
   });
+
+  /// Refuses subscriptions: return an error for a key to leave it
+  /// unsubscribed and answer with an error frame naming it, or null to accept.
+  /// The error frame is sent only with [ackOps] on.
+  final Object? Function(SubscriptionKey key)? rejectWhen;
 
   /// Builds the payload for one subscription on one tick.
   final MockPayloadBuilder build;
@@ -134,6 +140,11 @@ class MockSocketServer {
     }
   }
 
+  /// Hangs up on the current connection, as a server restart would, with an
+  /// optional close [code] and [reason].
+  Future<void> drop({int? code, String? reason}) async =>
+      _transport?.closeByPeer(code: code, reason: reason);
+
   /// Stops the feed and closes the current socket.
   Future<void> dispose() async {
     _timer?.cancel();
@@ -150,6 +161,10 @@ class MockSocketServer {
     final Object? op = json[opField];
     if (op is! String) return;
 
+    // The socket this frame came in on; a reply must not reach a later one.
+    final FakeTransport? from = _transport;
+    final List<(Object, Object)> rejected = <(Object, Object)>[];
+
     if (op == subscribeOp || op == unsubscribeOp) {
       final Object? args = json[argsField];
       if (args is List) {
@@ -157,6 +172,11 @@ class MockSocketServer {
           final SubscriptionKey? key = _keyFrom(entry);
           if (key == null) continue;
           if (op == subscribeOp) {
+            final Object? error = rejectWhen?.call(key);
+            if (error != null) {
+              rejected.add((entry as Object, error));
+              continue;
+            }
             _subscribed.add(key);
           } else {
             _subscribed.remove(key);
@@ -169,9 +189,20 @@ class MockSocketServer {
     // Scheduled rather than sent inline: a real reply never arrives inside the
     // send that caused it, and code under test should not depend on it doing.
     scheduleMicrotask(() {
-      _transport?.emit(
-        jsonEncode(<String, Object?>{opField: op, errorField: null}),
-      );
+      if (rejected.isEmpty) {
+        from?.emit(
+          jsonEncode(<String, Object?>{opField: op, errorField: null}),
+        );
+      }
+      for (final (Object entry, Object error) in rejected) {
+        from?.emit(
+          jsonEncode(<String, Object?>{
+            opField: op,
+            errorField: error,
+            argsField: <Object>[entry],
+          }),
+        );
+      }
     });
   }
 

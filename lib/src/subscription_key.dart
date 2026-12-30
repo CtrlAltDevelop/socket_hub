@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 /// The identity of one subscription on a multiplexed socket.
 ///
 /// A key is a channel name plus the arguments that narrow it — a symbol, an
@@ -21,7 +23,9 @@ final class SubscriptionKey {
   /// Entries in [args] with a null value are dropped, so an optional argument
   /// can be passed straight through without a conditional at the call site.
   SubscriptionKey(this.channel, [Map<String, String?> args = const {}])
-      : args = Map.unmodifiable(<String, String>{
+      // A view, not Map.unmodifiable: the literal is private, so copying it a
+      // second time buys nothing, and keys are built for every routed frame.
+      : args = UnmodifiableMapView(<String, String>{
           for (final MapEntry<String, String?> e in args.entries)
             if (e.value != null) e.key: e.value!,
         }),
@@ -31,15 +35,18 @@ final class SubscriptionKey {
     final List<String> names = <String>[
       for (final MapEntry<String, String?> e in args.entries)
         if (e.value != null) e.key,
-    ]..sort();
+    ];
     if (names.isEmpty) return channel;
+    if (names.length > 1) names.sort();
     final StringBuffer buffer = StringBuffer(channel);
     for (final String name in names) {
       buffer
         ..write('|')
         ..write(name)
         ..write('=')
-        ..write(args[name]);
+        // Doubled, so a value holding the separator cannot pose as a second
+        // argument and collide with another key.
+        ..write(args[name]!.replaceAll('|', '||'));
     }
     return buffer.toString();
   }
@@ -56,10 +63,11 @@ final class SubscriptionKey {
   /// Throws a [FormatException] if [id] is empty, or if a segment after the
   /// channel has no `=` in it. The format is only unambiguous while no channel
   /// name contains `|` and no argument name contains `|` or `=`; argument
-  /// *values* may contain `=` freely, as only the first one splits a segment.
+  /// *values* may contain `=` freely, as only the first one splits a segment,
+  /// and `|`, which [id] writes doubled.
   factory SubscriptionKey.parse(String id) {
     if (id.isEmpty) throw const FormatException('An empty subscription id.');
-    final List<String> parts = id.split('|');
+    final List<String> parts = _split(id);
     final Map<String, String?> args = <String, String?>{};
     for (final String part in parts.skip(1)) {
       final int split = part.indexOf('=');
@@ -69,6 +77,25 @@ final class SubscriptionKey {
       args[part.substring(0, split)] = part.substring(split + 1);
     }
     return SubscriptionKey(parts.first, args);
+  }
+
+  // Splits on single bars; a doubled bar is a literal one inside a value.
+  static List<String> _split(String id) {
+    if (!id.contains('||')) return id.split('|');
+    final List<String> parts = <String>[];
+    final StringBuffer part = StringBuffer();
+    for (int i = 0; i < id.length; i++) {
+      if (id[i] != '|') {
+        part.write(id[i]);
+      } else if (i + 1 < id.length && id[i + 1] == '|') {
+        part.write('|');
+        i++;
+      } else {
+        parts.add(part.toString());
+        part.clear();
+      }
+    }
+    return parts..add(part.toString());
   }
 
   /// Rebuilds a key from [id], or null if it is not a valid [parse] input —

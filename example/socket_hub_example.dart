@@ -160,6 +160,19 @@ Future<void> main() async {
   print('  resubscribed: ${server.subscriptions.length} channels');
   print('  still ticking: $subscriptions');
 
+  // 4. One-shot and changing sets.
+  final Payload once = await hub.first(Channel.ticker.of(symbol: 'SOLUSDT'));
+  print('\nOne-shot SOL: ${once['last']}');
+  final SubscriptionGroup visible = hub.group(<SubscriptionKey>[
+    Channel.ticker.of(symbol: 'XRPUSDT'),
+  ]);
+  visible.replace(<SubscriptionKey>[Channel.ticker.of(symbol: 'ADAUSDT')]);
+  visible.close();
+
+  // 5. Skip the backoff, for when the network comes back.
+  await hub.reconnectNow();
+  print('Reconnected: ${hub.metrics.reconnects} reconnects so far');
+
   await hub.dispose();
   await server.dispose();
 }
