@@ -70,7 +70,7 @@ channel — is a [`SocketCodec`](#the-codec). One is already written for the
 
 ```yaml
 dependencies:
-  socket_hub: ">=1.4.0 <2.0.0"
+  socket_hub: ">=1.7.0 <2.0.0"
 ```
 
 Requires Dart 3.4.0 or newer (Flutter 3.22.0 or newer, if you are on
