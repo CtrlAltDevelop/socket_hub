@@ -282,10 +282,15 @@ class SocketChannelHub<T> {
 
   /// [connectionState] now, then every change — for a UI that must paint the
   /// current state without waiting for the next transition.
-  Stream<SocketConnectionState> watchConnectionState() async* {
-    yield _state;
-    yield* _states.stream;
-  }
+  Stream<SocketConnectionState> watchConnectionState() =>
+      // Not async*: it would subscribe a turn after yielding the current
+      // state, and lose any change made in between.
+      Stream<SocketConnectionState>.multi((out) {
+        out.add(_state);
+        final StreamSubscription<SocketConnectionState> sub =
+            _states.stream.listen(out.add, onDone: out.close);
+        out.onCancel = sub.cancel;
+      });
 
   /// Every control frame the codec reported, whether it named an error or not.
   ///
@@ -359,6 +364,12 @@ class SocketChannelHub<T> {
     // is counted: a broadcast controller's onListen fires only on the first
     // one, which would make two listeners look like one caller.
     return Stream<T>.multi((MultiStreamController<T> out) {
+      // A stream taken before the hub closed and listened to after it would
+      // otherwise never get its done event.
+      if (_disposed) {
+        out.close();
+        return;
+      }
       _retain(key);
       // Looked up here rather than when `stream` was called: the controller is
       // dropped once nothing holds the key, so a stream object kept across a
@@ -690,11 +701,13 @@ class SocketChannelHub<T> {
         onDone: _onSocketDone,
       );
 
-      _handshakeBuffer = <SocketControl<Object?>>[];
+      final List<SocketControl<Object?>> buffer = <SocketControl<Object?>>[];
+      _handshakeBuffer = buffer;
       try {
         await codec.handshake(_Handshake<T>(this, transport));
       } finally {
-        _handshakeBuffer = null;
+        // A superseded attempt must not clear its successor's buffer.
+        if (identical(_handshakeBuffer, buffer)) _handshakeBuffer = null;
       }
       if (_isStale(transport)) return;
     } on Object catch (error, stackTrace) {
@@ -722,8 +735,9 @@ class SocketChannelHub<T> {
       connects: _metrics.connects + 1,
       reconnects: _metrics.reconnects + (isReconnect ? 1 : 0),
     );
-    _emit(SocketHubEventType.connected);
+    // Before the hook: if it disconnects, the teardown must see the timers.
     _startTimers();
+    _emit(SocketHubEventType.connected);
     _reconcile(full: true);
     if (isReconnect && _onWire.isNotEmpty) {
       _emit(SocketHubEventType.resubscribed);
