@@ -1075,13 +1075,16 @@ class SocketChannelHub<T> {
   }
 
   void _route(SocketPayload<T> payload) {
+    // The clock is only read when something can expire.
+    final Duration? now =
+        retainLatest && latestMaxAge != null ? _clock.elapsed : null;
     for (final SubscriptionKey key in payload.keys) {
       final StreamController<T>? controller = _controllers[key];
       // Nothing is cached for a key nobody has asked for, so a server that
       // pushes hundreds of symbols cannot grow the cache without bound.
       if (retainLatest && _refCounts.containsKey(key)) {
         _latest[key] = payload.value;
-        _latestAt[key] = _clock.elapsed;
+        if (now != null) _latestAt[key] = now;
       }
       if (controller != null && !controller.isClosed) {
         controller.add(payload.value);

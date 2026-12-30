@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 /// The identity of one subscription on a multiplexed socket.
 ///
 /// A key is a channel name plus the arguments that narrow it — a symbol, an
@@ -21,7 +23,9 @@ final class SubscriptionKey {
   /// Entries in [args] with a null value are dropped, so an optional argument
   /// can be passed straight through without a conditional at the call site.
   SubscriptionKey(this.channel, [Map<String, String?> args = const {}])
-      : args = Map.unmodifiable(<String, String>{
+      // A view, not Map.unmodifiable: the literal is private, so copying it a
+      // second time buys nothing, and keys are built for every routed frame.
+      : args = UnmodifiableMapView(<String, String>{
           for (final MapEntry<String, String?> e in args.entries)
             if (e.value != null) e.key: e.value!,
         }),
@@ -31,8 +35,9 @@ final class SubscriptionKey {
     final List<String> names = <String>[
       for (final MapEntry<String, String?> e in args.entries)
         if (e.value != null) e.key,
-    ]..sort();
+    ];
     if (names.isEmpty) return channel;
+    if (names.length > 1) names.sort();
     final StringBuffer buffer = StringBuffer(channel);
     for (final String name in names) {
       buffer
