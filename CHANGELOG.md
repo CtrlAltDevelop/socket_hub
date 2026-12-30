@@ -1,5 +1,40 @@
 # Changelog
 
+## Unreleased
+
+New, all optional:
+
+- `hub.first(key, timeout:)`, `hub.streamAll(keys)` and `hub.group(keys)`
+  (`SubscriptionGroup`).
+- `hub.inject(key, value)` delivers a local payload.
+- `hub.reconnectNow()`, `maxConnectionAge`, `disconnectWhenUnused` and
+  `reconnectWhen`.
+- `frameTap`, `hub.ignoredFrames`, `SocketHubMetrics.framesIgnored` and
+  `hub.measureLatency()`.
+- `MockSocketServer.drop()` and `rejectWhen`.
+
+Fixes:
+
+- A socket dropping during the codec handshake no longer stalls the hub.
+- A failed socket that is slow to close no longer delays the reconnect, and
+  the hub reports `reconnecting` at once, so `send` queues with
+  `queueOutgoing` instead of returning false.
+- A stream listened to after `dispose()` now gets a done event.
+- `watchConnectionState()` no longer misses a change made right after
+  listening.
+- `disconnect()` from the `connected` hook no longer leaves timers running.
+- `disconnect()` from the `reconnectScheduled` hook now cancels that retry.
+- Argument values containing `|` no longer collide with other keys. Such a
+  value is now doubled in `SubscriptionKey.id`.
+- `MockSocketServer` no longer answers an old socket's frame on a new one.
+
+Performance:
+
+- Building a `SubscriptionKey`, done for every routed frame, copies its
+  arguments once instead of twice.
+- No metrics allocation per sent frame, and no clock read per routed frame
+  unless `latestMaxAge` is set.
+
 ## 1.6.1
 
 No change to the package's API or behaviour.

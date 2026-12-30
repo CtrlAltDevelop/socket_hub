@@ -448,6 +448,47 @@ reused.
 - `SocketClosedException` carries `code` and `reason` when the transport
   implements `SocketCloseDetails`, as `WebSocketTransport` does.
 
+### One-shot, merged and changing subscriptions
+
+```dart
+// One payload, then unsubscribe.
+final ticker = await hub.first(key, timeout: const Duration(seconds: 5));
+
+// Several keys on one stream, each event tagged with its key.
+hub.streamAll([btc, eth]).listen((e) => print('${e.key}: ${e.value}'));
+
+// A set that changes: only the difference goes on the wire.
+final visible = hub.group([btc, eth]);
+visible.replace([eth, sol]);   // unsubscribes btc, subscribes sol
+visible.close();
+
+// Paint a REST snapshot before the feed catches up (held keys only).
+hub.inject(btc, snapshot);
+```
+
+### Controlling the connection
+
+- `hub.reconnectNow()` skips any backoff and replaces the socket, keeping
+  subscriptions. Call it when the network returns or the app resumes.
+- `maxConnectionAge: const Duration(hours: 23)` replaces a ready socket before
+  the server drops it for being old.
+- `disconnectWhenUnused: const Duration(seconds: 30)` closes the socket once
+  nothing has been subscribed for that long; the next subscription reopens it.
+- `reconnectWhen` gives up on errors a retry cannot fix:
+
+```dart
+reconnectWhen: (error) =>
+    !(error is SocketClosedException && error.code == 1008),
+```
+
+### Debugging
+
+- `frameTap: (direction, frame) => ...` sees every raw frame both ways. Frames
+  may carry credentials, so think before logging them.
+- `hub.ignoredFrames` carries what the codec could not route, with the reason;
+  `metrics.framesIgnored` counts them.
+- `await hub.measureLatency()` sends the heartbeat now and times the reply.
+
 For servers that gzip each message, on `dart:io` platforms (not the web):
 
 ```dart
@@ -476,6 +517,10 @@ transport: () => GzipTransport(
 | `unsubscribeLinger` | null | Delay before unsubscribing a key nobody wants |
 | `routeServerErrors` | `false` | Deliver server errors to the named key's stream |
 | `heartbeatReplyOp` | `pong` | The control op that answers a heartbeat |
+| `maxConnectionAge` | null | Replace a ready socket after this long |
+| `disconnectWhenUnused` | null | Close the socket this long after the last subscription goes |
+| `reconnectWhen` | null | Return false to give up on an error |
+| `frameTap` | null | Sees every raw frame in and out |
 | `autoConnect` | `true` | Whether the first subscription opens the socket on its own |
 | `heartbeatInterval` | null | How often to send the codec's heartbeat |
 | `idleTimeout` | null | How long a silent socket may stay open |
@@ -495,6 +540,13 @@ transport: () => GzipTransport(
 | `activeSubscriptions` / `wireSubscriptions` | What callers want, and what the server has been told |
 | `refCount(key)` / `latest(key)` / `hasLatest(key)` | Diagnostics, and the retained payload |
 | `send(frame)` | Sends a raw frame, bypassing the codec |
+| `first(key, {timeout})` | The next payload for `key`, then releases it |
+| `streamAll(keys)` | Several keys on one stream, tagged |
+| `group([keys])` | A changeable set of held subscriptions |
+| `inject(key, value)` | Delivers a local payload to a held key |
+| `reconnectNow()` | Replaces the socket at once |
+| `measureLatency({timeout})` | Times a heartbeat round trip |
+| `ignoredFrames` | Frames that could not be routed |
 
 ## Testing against it
 
@@ -537,6 +589,9 @@ await hub.whenReady();
 server.pump();                           // one round of payloads
 expect(server.subscriptions, hasLength(1));
 ```
+
+`server.drop(code: 1012)` hangs up, and `rejectWhen` refuses chosen keys with
+an error frame, for testing `routeServerErrors`.
 
 Leave `tick` long in tests and call `pump()`, rather than sleeping. In a mock
 mode, set it to the cadence you want and let it run.
