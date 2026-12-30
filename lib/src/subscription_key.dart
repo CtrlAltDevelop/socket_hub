@@ -44,7 +44,9 @@ final class SubscriptionKey {
         ..write('|')
         ..write(name)
         ..write('=')
-        ..write(args[name]);
+        // Doubled, so a value holding the separator cannot pose as a second
+        // argument and collide with another key.
+        ..write(args[name]!.replaceAll('|', '||'));
     }
     return buffer.toString();
   }
@@ -61,10 +63,11 @@ final class SubscriptionKey {
   /// Throws a [FormatException] if [id] is empty, or if a segment after the
   /// channel has no `=` in it. The format is only unambiguous while no channel
   /// name contains `|` and no argument name contains `|` or `=`; argument
-  /// *values* may contain `=` freely, as only the first one splits a segment.
+  /// *values* may contain `=` freely, as only the first one splits a segment,
+  /// and `|`, which [id] writes doubled.
   factory SubscriptionKey.parse(String id) {
     if (id.isEmpty) throw const FormatException('An empty subscription id.');
-    final List<String> parts = id.split('|');
+    final List<String> parts = _split(id);
     final Map<String, String?> args = <String, String?>{};
     for (final String part in parts.skip(1)) {
       final int split = part.indexOf('=');
@@ -74,6 +77,25 @@ final class SubscriptionKey {
       args[part.substring(0, split)] = part.substring(split + 1);
     }
     return SubscriptionKey(parts.first, args);
+  }
+
+  // Splits on single bars; a doubled bar is a literal one inside a value.
+  static List<String> _split(String id) {
+    if (!id.contains('||')) return id.split('|');
+    final List<String> parts = <String>[];
+    final StringBuffer part = StringBuffer();
+    for (int i = 0; i < id.length; i++) {
+      if (id[i] != '|') {
+        part.write(id[i]);
+      } else if (i + 1 < id.length && id[i + 1] == '|') {
+        part.write('|');
+        i++;
+      } else {
+        parts.add(part.toString());
+        part.clear();
+      }
+    }
+    return parts..add(part.toString());
   }
 
   /// Rebuilds a key from [id], or null if it is not a valid [parse] input —
